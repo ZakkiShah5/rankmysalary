@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
-import { OCCUPATION_BY_SLUG, SLUG_BY_STATE } from "@/lib/slugs";
-import { US_STATES } from "@/lib/blsData";
+import { OCCUPATION_BY_SLUG, SLUG_BY_STATE, ALIAS_TO_CANONICAL } from "@/lib/slugs";
+import { getRankedStates } from "@/lib/blsData";
+import { CONTENT_UPDATED, INDEX_STATE_PAGES } from "@/lib/site";
 
 const BASE = "https://rankmysalary.com";
 
@@ -18,10 +19,10 @@ const INSIGHT_SLUGS = [
 ];
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const now = new Date();
+  const now = new Date(CONTENT_UPDATED);
 
-  const occupationSlugs = Object.keys(OCCUPATION_BY_SLUG);
-  const stateCodes = Object.keys(US_STATES);
+  // Alias slugs canonicalise to another URL, so they do not belong here.
+  const occupationSlugs = Object.keys(OCCUPATION_BY_SLUG).filter((s) => !ALIAS_TO_CANONICAL[s]);
 
   const home: MetadataRoute.Sitemap = [
     { url: `${BASE}/`, lastModified: now, changeFrequency: "monthly", priority: 1.0 },
@@ -31,6 +32,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: `${BASE}/am-i-underpaid`,               lastModified: now, changeFrequency: "monthly", priority: 0.8 },
     { url: `${BASE}/salary-comparison-by-state`,   lastModified: now, changeFrequency: "monthly", priority: 0.8 },
     { url: `${BASE}/average-salary-by-occupation`, lastModified: now, changeFrequency: "monthly", priority: 0.8 },
+    { url: `${BASE}/custom-calculators`,           lastModified: now, changeFrequency: "yearly",  priority: 0.5 },
+    { url: `${BASE}/methodology`,                  lastModified: now, changeFrequency: "yearly",  priority: 0.6 },
+    { url: `${BASE}/about`,                        lastModified: now, changeFrequency: "yearly",  priority: 0.5 },
+    { url: `${BASE}/contact`,                      lastModified: now, changeFrequency: "yearly",  priority: 0.4 },
+    { url: `${BASE}/privacy`,                      lastModified: now, changeFrequency: "yearly",  priority: 0.3 },
+    { url: `${BASE}/terms`,                        lastModified: now, changeFrequency: "yearly",  priority: 0.3 },
   ];
 
   const insightPages: MetadataRoute.Sitemap = INSIGHT_SLUGS.map((slug) => ({
@@ -56,17 +63,15 @@ export default function sitemap(): MetadataRoute.Sitemap {
     priority: 0.7,
   }));
 
-  // /salary/[occupation-slug]/[state-slug] — one per occupation × state (~5,900 pages)
-  const statePages: MetadataRoute.Sitemap = occupationSlugs.flatMap((occSlug) =>
-    stateCodes.map((code) => {
-      const stateSlug = SLUG_BY_STATE[code];
-      return {
-        url: `${BASE}/salary/${occSlug}/${stateSlug}`,
-        lastModified: now,
-        changeFrequency: "monthly" as const,
-        priority: 0.6,
-      };
-    })
+  // Job-in-a-state pages stay out until INDEX_STATE_PAGES is on, and only ever
+  // include pairs with a published BLS figure.
+  const statePages: MetadataRoute.Sitemap = !INDEX_STATE_PAGES ? [] : occupationSlugs.flatMap((occSlug) =>
+    getRankedStates(OCCUPATION_BY_SLUG[occSlug].key).map(({ code }) => ({
+      url: `${BASE}/salary/${occSlug}/${SLUG_BY_STATE[code]}`,
+      lastModified: now,
+      changeFrequency: "monthly" as const,
+      priority: 0.6,
+    }))
   );
 
   return [

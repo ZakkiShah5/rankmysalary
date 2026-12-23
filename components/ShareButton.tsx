@@ -1,232 +1,64 @@
 "use client";
 
 import { useState } from "react";
+import { track } from "@/lib/track";
 
 export interface ShareCardData {
   nationalPercentile: number;
-  statePercentile: number;
-  salary: number;
-  stateName: string;
+  /** e.g. "at the 64th percentile" or "above the 90th percentile" */
+  position: string;
   categoryLabel: string;
 }
 
-function ordinal(n: number) {
-  const s = ["th", "st", "nd", "rd"];
-  const v = n % 100;
-  return n + (s[(v - 20) % 10] || s[v] || s[0]);
+function headline({ position, nationalPercentile }: ShareCardData): string {
+  if (position.startsWith("above")) return "Top 10%";
+  if (position.startsWith("below")) return "Under 10th percentile";
+  return `More than ${nationalPercentile}%`;
 }
 
-function fmtSalary(n: number) {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 0,
-  }).format(n);
-}
-
-function accentFor(pct: number): { hi: string; lo: string; glow: string } {
-  if (pct >= 75) return { hi: "#4ade80", lo: "#166534", glow: "rgba(74,222,128,0.20)" };
-  if (pct >= 50) return { hi: "#60a5fa", lo: "#1e40af", glow: "rgba(96,165,250,0.20)" };
-  if (pct >= 25) return { hi: "#fbbf24", lo: "#92400e", glow: "rgba(251,191,36,0.20)" };
-  return { hi: "#f87171", lo: "#991b1b", glow: "rgba(248,113,113,0.20)" };
-}
-
+/** The card shows a position, never the salary: people share these publicly. */
 async function generateCard(data: ShareCardData): Promise<Blob> {
-  const W = 1200, H = 630;
+  const W = 1200, H = 630, X = 80;
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext("2d")!;
-
-  const { nationalPercentile: np, statePercentile: sp, stateName, categoryLabel, salary } = data;
-  const { hi, lo, glow } = accentFor(np);
-
-  // ── Background ────────────────────────────────────────────────────────────
-  const bg = ctx.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, "#0f172a");
-  bg.addColorStop(1, "#1a2540");
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, W, H);
-
-  // Radial glow top-right
-  const g1 = ctx.createRadialGradient(W * 0.82, H * 0.1, 0, W * 0.82, H * 0.1, 420);
-  g1.addColorStop(0, glow);
-  g1.addColorStop(1, "rgba(0,0,0,0)");
-  ctx.fillStyle = g1;
-  ctx.fillRect(0, 0, W, H);
-
-  // Radial glow bottom-left
-  const g2 = ctx.createRadialGradient(W * 0.1, H * 0.92, 0, W * 0.1, H * 0.92, 280);
-  g2.addColorStop(0, "rgba(99,102,241,0.14)");
-  g2.addColorStop(1, "rgba(0,0,0,0)");
-  ctx.fillStyle = g2;
-  ctx.fillRect(0, 0, W, H);
-
-  // ── Helpers ───────────────────────────────────────────────────────────────
-  const F = (size: number, weight = 400) =>
-    `${weight} ${size}px system-ui,-apple-system,"Segoe UI",sans-serif`;
-
-  function txt(
-    str: string,
-    x: number,
-    y: number,
-    font: string,
-    color: string,
-    align: CanvasTextAlign = "center",
-    baseline: CanvasTextBaseline = "alphabetic"
-  ) {
+  const css = getComputedStyle(document.body);
+  const serif = css.fontFamily || "Georgia, serif";
+  const sans = css.getPropertyValue("--font-plex-sans") || "system-ui, sans-serif";
+  const text = (t: string, y: number, font: string, color: string) => {
     ctx.font = font;
     ctx.fillStyle = color;
-    ctx.textAlign = align;
-    ctx.textBaseline = baseline;
-    ctx.fillText(str, x, y);
-  }
+    ctx.fillText(t, X, y);
+  };
 
-  function pill(x: number, y: number, w: number, h: number, r: number, fill: string, stroke?: string) {
-    ctx.beginPath();
-    ctx.roundRect(x, y, w, h, r);
-    ctx.fillStyle = fill;
-    ctx.fill();
-    if (stroke) {
-      ctx.strokeStyle = stroke;
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    }
-  }
+  ctx.fillStyle = "#f1f4f0";
+  ctx.fillRect(0, 0, W, H);
+  text("What I earn compares like this", 128, `400 34px ${serif}`, "#38463f");
+  text(headline(data), 248, `600 104px ${serif}`, "#c0531c");
 
-  // ── Top badge ─────────────────────────────────────────────────────────────
-  const BADGE = "Salary Percentile Calculator";
-  ctx.font = F(19, 600);
-  const bw = ctx.measureText(BADGE).width + 28;
-  pill(60, 30, bw, 36, 18, "rgba(255,255,255,0.07)", "rgba(255,255,255,0.12)");
-  txt(BADGE, 74, 30 + 18, F(19, 600), "#64748b", "left", "middle");
+  let job = `of ${data.categoryLabel} in the US`;
+  ctx.font = `600 38px ${serif}`;
+  while (ctx.measureText(job).width > W - X * 2 && job.length > 12) job = `${job.slice(0, -2)}…`;
+  text(job, 314, `600 38px ${serif}`, "#15201b");
 
-  // ── "I earn more than" ────────────────────────────────────────────────────
-  txt("I earn more than", W / 2, 108, F(40), "rgba(148,163,184,0.85)");
-
-  // ── Big percentage ────────────────────────────────────────────────────────
-  ctx.font = F(138, 800);
-  ctx.fillStyle = hi;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "alphabetic";
-  ctx.fillText(`${np}%`, W / 2, 252);
-
-  // ── Occupation + state ────────────────────────────────────────────────────
-  ctx.font = F(30, 600);
-  let cat = categoryLabel;
-  while (ctx.measureText(`of ${cat} workers`).width > W - 120) {
-    cat = cat.slice(0, -4) + "…";
-  }
-  txt(`of ${cat} workers`, W / 2, 295, F(30, 600), "#e2e8f0");
-  txt(`in ${stateName}`, W / 2, 335, F(26), "#94a3b8");
-
-  // ── Progress bar ──────────────────────────────────────────────────────────
-  const BX = 80, BW = W - 160;
-  const NAT_BY = 388, NAT_BH = 28, NAT_BR = 14;
-  const ST_BY = NAT_BY + NAT_BH + 10, ST_BH = 10, ST_BR = 5;
-
-  // National track
-  pill(BX, NAT_BY, BW, NAT_BH, NAT_BR, "rgba(255,255,255,0.07)");
-
-  // National fill
-  const natFW = Math.max(NAT_BR * 2, (np / 100) * BW);
-  const natG = ctx.createLinearGradient(BX, 0, BX + natFW, 0);
-  natG.addColorStop(0, lo);
-  natG.addColorStop(1, hi);
-  ctx.beginPath();
-  ctx.roundRect(BX, NAT_BY, natFW, NAT_BH, NAT_BR);
-  ctx.fillStyle = natG;
-  ctx.fill();
-
-  // State track + fill
-  pill(BX, ST_BY, BW, ST_BH, ST_BR, "rgba(255,255,255,0.05)");
-  const stFW = Math.max(ST_BR * 2, (sp / 100) * BW);
-  pill(BX, ST_BY, stFW, ST_BH, ST_BR, "rgba(148,163,184,0.30)");
-
-  // Tick marks
-  for (const t of [25, 50, 75]) {
-    const tx = BX + (t / 100) * BW;
-    ctx.beginPath();
-    ctx.moveTo(tx, NAT_BY - 6);
-    ctx.lineTo(tx, ST_BY + ST_BH + 6);
-    ctx.strokeStyle = "rgba(255,255,255,0.16)";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-  }
-
-  // National pointer (triangle above bar)
-  const npX = BX + (np / 100) * BW;
-  ctx.beginPath();
-  ctx.moveTo(npX, NAT_BY - 4);
-  ctx.lineTo(npX - 10, NAT_BY - 20);
-  ctx.lineTo(npX + 10, NAT_BY - 20);
-  ctx.closePath();
-  ctx.fillStyle = hi;
-  ctx.fill();
-
-  // State pointer (outline triangle below state bar)
-  const spX = BX + (sp / 100) * BW;
-  ctx.beginPath();
-  ctx.moveTo(spX, ST_BY + ST_BH + 4);
-  ctx.lineTo(spX - 8, ST_BY + ST_BH + 16);
-  ctx.lineTo(spX + 8, ST_BY + ST_BH + 16);
-  ctx.closePath();
-  ctx.strokeStyle = "rgba(148,163,184,0.55)";
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-
-  // Axis labels
-  const tlY = ST_BY + ST_BH + 34;
-  ctx.font = F(17, 500);
-  ctx.fillStyle = "rgba(71,85,105,0.9)";
-  for (const [t, al] of [
-    [0, "left"], [25, "center"], [50, "center"], [75, "center"], [100, "right"],
-  ] as [number, CanvasTextAlign][]) {
-    ctx.textAlign = al;
-    ctx.textBaseline = "alphabetic";
-    const lx = t === 0 ? BX : t === 100 ? BX + BW : BX + (t / 100) * BW;
-    ctx.fillText(`${t}%`, lx, tlY);
-  }
-
-  // ── Legend row ────────────────────────────────────────────────────────────
-  const LEG_Y = tlY + 52;
-  const LEG_CX = W / 2;
-
-  ctx.beginPath();
-  ctx.arc(LEG_CX - 220, LEG_Y - 8, 7, 0, Math.PI * 2);
-  ctx.fillStyle = hi;
-  ctx.fill();
-  txt(`National: ${ordinal(np)} percentile`, LEG_CX - 206, LEG_Y, F(21, 600), "#e2e8f0", "left");
-
-  ctx.beginPath();
-  ctx.arc(LEG_CX + 20, LEG_Y - 8, 7, 0, Math.PI * 2);
-  ctx.fillStyle = "rgba(148,163,184,0.5)";
-  ctx.fill();
-  txt(`${stateName}: ${ordinal(sp)} percentile`, LEG_CX + 34, LEG_Y, F(21, 600), "#94a3b8", "left");
-
-  // ── Salary chip ───────────────────────────────────────────────────────────
-  const salLabel = `Your salary: ${fmtSalary(salary)}`;
-  ctx.font = F(19, 600);
-  const slw = ctx.measureText(salLabel).width;
-  const SCX = W / 2 - slw / 2 - 16;
-  const SCY = LEG_Y + 24;
-  pill(SCX, SCY, slw + 32, 36, 18, "rgba(255,255,255,0.05)", "rgba(255,255,255,0.09)");
-  txt(salLabel, W / 2, SCY + 18, F(19, 600), "#cbd5e1", "center", "middle");
-
-  // ── Footer ────────────────────────────────────────────────────────────────
-  ctx.font = F(16);
-  ctx.fillStyle = "rgba(51,65,85,0.85)";
-  ctx.textBaseline = "alphabetic";
-  ctx.textAlign = "left";
-  ctx.fillText("salarypercentile.app", BX, H - 22);
+  const barY = 396, barW = W - X * 2, at = X + (data.nationalPercentile / 100) * barW;
+  ctx.fillStyle = "#d9dfd7";
+  ctx.fillRect(X, barY, barW, 34);
+  ctx.fillStyle = "#1c5b49";
+  ctx.fillRect(X, barY, at - X, 34);
+  ctx.fillStyle = "#c0531c";
+  ctx.fillRect(at - 3, barY - 16, 6, 66);
+  text("Lowest paid", barY + 76, `400 22px ${sans}`, "#58665e");
   ctx.textAlign = "right";
-  ctx.fillText("Data: BLS Occupational Employment & Wage Statistics (OES) 2024", BX + BW, H - 22);
+  ctx.fillText("Highest paid", W - X, barY + 76);
+  ctx.textAlign = "left";
+
+  text("Check yours free at rankmysalary.com", 556, `600 30px ${sans}`, "#1c5b49");
+  text("Data: US Bureau of Labor Statistics, May 2025", 592, `400 20px ${sans}`, "#58665e");
 
   return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (blob) resolve(blob);
-      else reject(new Error("Canvas toBlob failed"));
-    }, "image/png");
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Canvas toBlob failed"))), "image/png");
   });
 }
 
@@ -248,8 +80,12 @@ function utmUrl(source: string) {
 }
 
 function buildShareUrl(platform: "twitter" | "linkedin" | "reddit", data: ShareCardData) {
-  const text = `I earn more than ${data.nationalPercentile}% of ${data.categoryLabel} workers in ${data.stateName}. Find out where you rank 👇`;
-  const title = `My Salary Percentile — ${data.categoryLabel} in ${data.stateName}`;
+  const text = data.position.startsWith("above")
+    ? `I'm in the top 10% of ${data.categoryLabel} in the US. Where does your pay sit?`
+    : data.position.startsWith("below")
+      ? `I checked how my pay compares with other ${data.categoryLabel} in the US. Where does yours sit?`
+      : `I earn more than about ${data.nationalPercentile}% of ${data.categoryLabel} in the US. Where does your pay sit?`;
+  const title = `How my pay compares: ${data.categoryLabel}`;
 
   switch (platform) {
     case "twitter":
@@ -271,17 +107,16 @@ function buildShareUrl(platform: "twitter" | "linkedin" | "reddit", data: ShareC
 }
 
 type DownloadStatus = "idle" | "generating" | "done" | "error";
-type CopyStatus = "idle" | "copied";
 
 export default function ShareButton({ data }: { data: ShareCardData }) {
   const [dlStatus, setDlStatus] = useState<DownloadStatus>("idle");
-  const [copyStatus, setCopyStatus] = useState<CopyStatus>("idle");
 
   async function handleDownload() {
     setDlStatus("generating");
     try {
       const blob = await generateCard(data);
       downloadBlob(blob, "my-salary-percentile.png");
+      track("share_download");
       setDlStatus("done");
       setTimeout(() => setDlStatus("idle"), 2500);
     } catch {
@@ -291,37 +126,27 @@ export default function ShareButton({ data }: { data: ShareCardData }) {
   }
 
   function handleSocialShare(platform: "twitter" | "linkedin" | "reddit") {
+    track(`share_${platform}`);
     const url = buildShareUrl(platform, data);
     window.open(url, "_blank", "noopener,noreferrer,width=600,height=500");
-  }
-
-  async function handleProductHuntCopy() {
-    try {
-      await navigator.clipboard.writeText(utmUrl("producthunt"));
-      setCopyStatus("copied");
-      setTimeout(() => setCopyStatus("idle"), 2500);
-    } catch {
-      // clipboard not available — silently ignore
-    }
   }
 
   const isGenerating = dlStatus === "generating";
 
   return (
     <div
-      className="glass rounded-2xl p-6 sm:p-8"
-      style={{ borderColor: "rgba(255,255,255,0.08)" }}
+      className="text-left"
     >
-      <h2 className="text-sm font-semibold text-slate-300 mb-1 tracking-wide">Share Your Result</h2>
-      <p className="text-xs text-slate-500 mb-5">
-        Download the result card, then share it on your platform of choice.
+      <h2 className="text-base mb-1">Share your result</h2>
+      <p className="text-xs text-[color:#58665e] mb-5">
+        The card shows your position, not your salary.
       </p>
 
       {/* Download card */}
       <button
         onClick={handleDownload}
         disabled={isGenerating}
-        className="btn-gradient w-full flex items-center justify-center gap-2.5 py-3 px-5 rounded-xl text-sm font-semibold mb-4 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+        className="btn btn-primary w-full flex items-center justify-center gap-2.5 mb-4 disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {isGenerating ? (
           <>
@@ -336,35 +161,35 @@ export default function ShareButton({ data }: { data: ShareCardData }) {
             <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
               <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414L8.414 15l-4.121-4.121a1 1 0 011.414-1.414L8.414 12.172l6.879-6.879a1 1 0 011.414 0z" clipRule="evenodd" />
             </svg>
-            Downloaded!
+            Downloaded
           </>
         ) : (
           <>
             <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
               <path fillRule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z" clipRule="evenodd" />
             </svg>
-            Download Result Card (PNG)
+            Download result card
           </>
         )}
       </button>
 
       {/* Divider */}
       <div className="flex items-center gap-3 mb-4">
-        <div className="flex-1 h-px" style={{ background: "rgba(255,255,255,0.07)" }} />
-        <span className="text-[10px] font-semibold uppercase tracking-widest text-slate-600">Share on</span>
-        <div className="flex-1 h-px" style={{ background: "rgba(255,255,255,0.07)" }} />
+        <div className="flex-1 h-px" style={{ background: "#d9dfd7" }} />
+        <span className="label text-[color:var(--ink-muted)]">Share on</span>
+        <div className="flex-1 h-px" style={{ background: "#d9dfd7" }} />
       </div>
 
       {/* Platform buttons */}
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
 
         {/* Twitter / X */}
         <button
           onClick={() => handleSocialShare("twitter")}
           className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs font-semibold transition-all duration-150 cursor-pointer"
-          style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.09)", color: "#e2e8f0" }}
-          onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(255,255,255,0.1)"; }}
-          onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(255,255,255,0.05)"; }}
+          style={{ background: "#f0f1ef", border: "1px solid #c9cfc7", color: "#15201b" }}
+          onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "#d9dfd7"; }}
+          onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "#e8ece6"; }}
         >
           {/* X (Twitter) icon */}
           <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -377,9 +202,9 @@ export default function ShareButton({ data }: { data: ShareCardData }) {
         <button
           onClick={() => handleSocialShare("linkedin")}
           className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs font-semibold transition-all duration-150 cursor-pointer"
-          style={{ background: "rgba(10,102,194,0.15)", border: "1px solid rgba(10,102,194,0.35)", color: "#60a5fa" }}
-          onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(10,102,194,0.25)"; }}
-          onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(10,102,194,0.15)"; }}
+          style={{ background: "rgba(10,102,194,0.10)", border: "1px solid rgba(10,102,194,0.32)", color: "#0a66c2" }}
+          onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(10,102,194,0.20)"; }}
+          onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(10,102,194,0.10)"; }}
         >
           {/* LinkedIn icon */}
           <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -392,9 +217,9 @@ export default function ShareButton({ data }: { data: ShareCardData }) {
         <button
           onClick={() => handleSocialShare("reddit")}
           className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs font-semibold transition-all duration-150 cursor-pointer"
-          style={{ background: "rgba(255,69,0,0.12)", border: "1px solid rgba(255,69,0,0.3)", color: "#fb923c" }}
+          style={{ background: "rgba(255,69,0,0.10)", border: "1px solid rgba(255,69,0,0.32)", color: "#c93c06" }}
           onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(255,69,0,0.22)"; }}
-          onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(255,69,0,0.12)"; }}
+          onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(255,69,0,0.10)"; }}
         >
           {/* Reddit icon */}
           <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -403,41 +228,16 @@ export default function ShareButton({ data }: { data: ShareCardData }) {
           Post on Reddit
         </button>
 
-        {/* Product Hunt — copies UTM link */}
-        <button
-          onClick={handleProductHuntCopy}
-          className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs font-semibold transition-all duration-150 cursor-pointer"
-          style={{ background: "rgba(218,74,25,0.12)", border: "1px solid rgba(218,74,25,0.3)", color: "#fb923c" }}
-          onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(218,74,25,0.22)"; }}
-          onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(218,74,25,0.12)"; }}
-        >
-          {copyStatus === "copied" ? (
-            <>
-              <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414L8.414 15l-4.121-4.121a1 1 0 011.414-1.414L8.414 12.172l6.879-6.879a1 1 0 011.414 0z" clipRule="evenodd" />
-              </svg>
-              Link Copied!
-            </>
-          ) : (
-            <>
-              {/* Product Hunt icon */}
-              <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M13.604 8.4h-3.405V12h3.405a1.8 1.8 0 000-3.6zM12 0C5.373 0 0 5.372 0 12c0 6.627 5.373 12 12 12 6.628 0 12-5.373 12-12 0-6.628-5.372-12-12-12zm1.604 14.4h-3.405V18H7.8V6h5.804a4.2 4.2 0 010 8.4z" />
-              </svg>
-              Copy PH Link
-            </>
-          )}
-        </button>
 
       </div>
 
       {dlStatus === "error" && (
-        <p className="mt-3 text-xs text-red-400 text-center">
+        <p className="mt-3 text-xs text-[color:var(--you)] text-center">
           Something went wrong generating the card. Please try again.
         </p>
       )}
 
-      <p className="mt-4 text-xs text-slate-600 text-center">
+      <p className="mt-4 text-xs text-[color:var(--ink-muted)] text-center">
         Download the card first, then attach it when posting.
       </p>
     </div>

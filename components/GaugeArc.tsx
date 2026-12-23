@@ -28,9 +28,10 @@ export default function GaugeArc({ percentile, color, colorDim }: Props) {
   const fillRef  = useRef<SVGPathElement>(null);
   const groupRef = useRef<SVGGElement>(null);
 
-  // Stable IDs — color hex without "#"
-  const gradId = `g-${color.replace("#", "")}`;
-  const filtId = `f-${color.replace("#", "")}`;
+  // color may be "var(--you)"; brackets inside url(#...) stop the arc drawing.
+  const idPart = color.replace(/[^a-z0-9-]/gi, "");
+  const gradId = `g-${idPart}`;
+  const filtId = `f-${idPart}`;
 
   useEffect(() => {
     const fill  = fillRef.current;
@@ -83,7 +84,7 @@ export default function GaugeArc({ percentile, color, colorDim }: Props) {
       <path
         d={ARC_PATH}
         fill="none"
-        stroke="rgba(255,255,255,0.07)"
+        stroke="var(--rule)"
         strokeWidth="12"
         strokeLinecap="round"
       />
@@ -110,7 +111,7 @@ export default function GaugeArc({ percentile, color, colorDim }: Props) {
             key={t}
             x1={inner.x} y1={inner.y}
             x2={outer.x} y2={outer.y}
-            stroke="rgba(255,255,255,0.22)"
+            stroke="var(--rule-strong)"
             strokeWidth={t === 0 || t === 100 ? 2.5 : 1.5}
             strokeLinecap="round"
           />
@@ -118,9 +119,9 @@ export default function GaugeArc({ percentile, color, colorDim }: Props) {
       })}
 
       {/* Axis labels */}
-      <text x={CX - R - 10} y={CY + 18} fill="rgba(255,255,255,0.28)" fontSize="11" textAnchor="middle">0</text>
-      <text x={CX + R + 10} y={CY + 18} fill="rgba(255,255,255,0.28)" fontSize="11" textAnchor="middle">100</text>
-      <text x={CX}           y={CY - R - 12} fill="rgba(255,255,255,0.28)" fontSize="11" textAnchor="middle">50</text>
+      <text x={CX - R - 10} y={CY + 18} fill="var(--ink-faint)" fontSize="11" textAnchor="middle">0</text>
+      <text x={CX + R + 10} y={CY + 18} fill="var(--ink-faint)" fontSize="11" textAnchor="middle">100</text>
+      <text x={CX}           y={CY - R - 12} fill="var(--ink-faint)" fontSize="11" textAnchor="middle">50</text>
 
       {/* Needle — rotates around (CX, CY) */}
       <g
@@ -130,15 +131,15 @@ export default function GaugeArc({ percentile, color, colorDim }: Props) {
         <line
           x1={CX} y1={CY}
           x2={CX} y2={CY - 82}
-          stroke="rgba(255,255,255,0.9)"
+          stroke="var(--ink)"
           strokeWidth="2.5"
           strokeLinecap="round"
         />
       </g>
 
       {/* Center hub */}
-      <circle cx={CX} cy={CY} r={8}   fill="rgba(255,255,255,0.9)" />
-      <circle cx={CX} cy={CY} r={4}   fill="#0f172a" />
+      <circle cx={CX} cy={CY} r={8}   fill="var(--ink)" />
+      <circle cx={CX} cy={CY} r={4}   fill="var(--surface)" />
     </svg>
   );
 }

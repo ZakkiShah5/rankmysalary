@@ -1,8 +1,14 @@
-// BLS OES May 2024 — Annual wage percentiles by occupation
+// BLS OES May 2025 — Annual wage percentiles by occupation
 // Source: Bureau of Labor Statistics Occupational Employment and Wage Statistics
 // https://www.bls.gov/oes/
-// Figures sourced from published BLS OES national estimates (SOC major/minor groups).
-// State figures are derived by scaling national data with BLS state wage-level indices.
+// State figures come from BLS state tables when lib/stateData.ts is populated;
+// otherwise they are derived by scaling national data and flagged as estimates.
+
+import { STATE_DATA, HAS_REAL_STATE_DATA, STATE_DATA_RELEASE } from "./stateData";
+import {
+  NATIONAL_DATA_REAL, NATIONAL_DATA_RELEASE, ALL_OCCUPATIONS,
+} from "./nationalData";
+import { STATE_ALL_OCCUPATIONS, STATE_PRICE_LEVEL } from "./stateOverall";
 
 export interface PercentileData {
   p10: number;
@@ -28,23 +34,18 @@ export const US_STATES: Record<string, string> = {
   WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming", DC: "District of Columbia",
 };
 
-// State wage-level indices relative to national median = 1.0
-// Derived from BLS Quarterly Census of Employment & Wages + OES state-level data
-const STATE_WAGE_MULTIPLIERS: Record<string, number> = {
-  AL: 0.84, AK: 1.08, AZ: 0.97, AR: 0.82, CA: 1.26, CO: 1.09, CT: 1.18,
-  DE: 1.04, FL: 0.97, GA: 0.95, HI: 1.17, ID: 0.88, IL: 1.05, IN: 0.89,
-  IA: 0.90, KS: 0.89, KY: 0.86, LA: 0.87, ME: 0.93, MD: 1.12, MA: 1.22,
-  MI: 0.93, MN: 1.03, MS: 0.81, MO: 0.89, MT: 0.88, NE: 0.91, NV: 0.99,
-  NH: 1.07, NJ: 1.18, NM: 0.88, NY: 1.19, NC: 0.91, ND: 0.93, OH: 0.91,
-  OK: 0.85, OR: 1.06, PA: 1.00, RI: 1.06, SC: 0.88, SD: 0.87, TN: 0.88,
-  TX: 0.97, UT: 0.96, VT: 0.99, VA: 1.05, WA: 1.14, WV: 0.82, WI: 0.95,
-  WY: 0.96, DC: 1.38,
-};
+// How far a state's typical pay sits from the national figure, from the BLS
+// all-occupations medians. Used only for the few occupation and state pairs BLS
+// does not publish; every figure it produces is labelled as an estimate.
+function stateWageIndex(state: string): number {
+  const all = STATE_ALL_OCCUPATIONS[state];
+  return all ? all[2] / ALL_OCCUPATIONS[2] : 1;
+}
 
 // ── National wage data by occupation ─────────────────────────────────────────
-// All values are annual wages in USD (BLS OES May 2024 national estimates).
-// p10/p25/p75/p90 taken directly from BLS tables where published;
-// otherwise estimated using published BLS percentile ratios for that SOC group.
+// Old hand-written table, kept only as a fallback for occupations missing from
+// lib/nationalData.ts (one: performers). These are NOT May 2025 BLS figures, so
+// pages that use them must check hasRealNational() and say so.
 const NATIONAL_DATA: Record<string, PercentileData> = {
 
   // ── Management ─────────────────────────────────────────────────────────────
@@ -477,32 +478,125 @@ function scalePercentileData(data: PercentileData, multiplier: number): Percenti
   };
 }
 
-export function getOccupationData(
-  category: string,
-  state: string
-): { national: PercentileData; state: PercentileData } {
-  const nat = NATIONAL_DATA[category] ?? NATIONAL_DATA["office-admin-asst"];
-  const multiplier = STATE_WAGE_MULTIPLIERS[state] ?? 1.0;
-  return { national: nat, state: scalePercentileData(nat, multiplier) };
+export type OccupationData = {
+  national: PercentileData;
+  state: PercentileData;
+  /**
+   * True when the state figures were derived by scaling national wages rather
+   * than read from BLS state tables. Pages MUST label these as estimates.
+   */
+  stateIsEstimated: boolean;
+};
+
+function fromTuple(t: readonly number[]): PercentileData {
+  return { p10: t[0], p25: t[1], p50: t[2], p75: t[3], p90: t[4], mean: t[5] };
 }
 
-// Linear interpolation between BLS anchor percentile points
+export function getOccupationData(category: string, state: string): OccupationData {
+  // Prefer the generated BLS national figures. The hand-written NATIONAL_DATA
+  // table below is a fallback for the one category BLS does not publish an
+  // annual national wage for.
+  const realNational = NATIONAL_DATA_REAL[category];
+  const nat = realNational
+    ? fromTuple(realNational)
+    : (NATIONAL_DATA[category] ?? NATIONAL_DATA["office-admin-asst"]);
+
+  // Prefer real BLS state figures when the generated dataset has them.
+  const realState = STATE_DATA[category]?.[state];
+  if (realState) {
+    return { national: nat, state: fromTuple(realState), stateIsEstimated: false };
+  }
+
+  // Fallback: scale national wages by a per-state wage index. This is an
+  // approximation, not BLS state data, and is flagged as such.
+  const multiplier = stateWageIndex(state);
+  return {
+    national: nat,
+    state: scalePercentileData(nat, multiplier),
+    stateIsEstimated: true,
+  };
+}
+
+/** Whether any state figure for this occupation is a derived estimate. */
+export function isStateEstimated(category: string, state: string): boolean {
+  return !STATE_DATA[category]?.[state];
+}
+
+export { HAS_REAL_STATE_DATA, STATE_DATA_RELEASE, NATIONAL_DATA_RELEASE };
+
+/**
+ * BLS top-codes very high wages: everything above the cap is reported at the
+ * cap, which makes p75 and p90 collapse to the same number. When that happens
+ * the upper tail is unknown, and the UI must not claim a precise "top 10%".
+ */
+export function isTopCoded(data: PercentileData): boolean {
+  return data.p90 <= data.p75;
+}
+
+/**
+ * BLS OES May 2025, all occupations combined — the wage distribution for the
+ * whole US workforce. Used wherever a page needs the backdrop rather than one
+ * occupation's figures.
+ */
+export const NATIONAL_ALL_OCCUPATIONS: PercentileData = fromTuple(ALL_OCCUPATIONS);
+
+/** BLS wage percentiles for every occupation in a state combined. */
+export function getStateOverall(state: string): Omit<PercentileData, "mean"> {
+  const [p10, p25, p50, p75, p90] = STATE_ALL_OCCUPATIONS[state];
+  return { p10, p25, p50, p75, p90 };
+}
+
 export function getStateOverallMedian(state: string): number {
-  const multiplier = STATE_WAGE_MULTIPLIERS[state] ?? 1.0;
-  return Math.round(49500 * multiplier);
+  return STATE_ALL_OCCUPATIONS[state][2];
 }
 
-export function estimatePercentile(salary: number, data: PercentileData): number {
+/** State price level, US average = 100 (BEA Regional Price Parities, 2025). */
+export function getPriceLevel(state: string): number {
+  return STATE_PRICE_LEVEL[state];
+}
+
+/** What a wage earned in a state buys, in dollars at average US prices. */
+export function adjustForPrices(amount: number, state: string): number {
+  return Math.round(amount / (STATE_PRICE_LEVEL[state] / 100));
+}
+
+export type RankedState = {
+  code: string;
+  name: string;
+  data: PercentileData;
+  /** Median after adjusting for the state's price level. */
+  adjusted: number;
+};
+
+/**
+ * States with a published BLS figure for this occupation, highest median first.
+ * Estimates are left out: ranking them against real figures would let an
+ * estimate be named "the highest-paying state".
+ */
+export function getRankedStates(category: string): RankedState[] {
+  return Object.entries(STATE_DATA[category] ?? {})
+    .map(([code, tuple]) => {
+      const data = fromTuple(tuple);
+      return { code, name: US_STATES[code], data, adjusted: adjustForPrices(data.p50, code) };
+    })
+    .sort((a, b) => b.data.p50 - a.data.p50);
+}
+
+/** True when the national figures for this occupation come from BLS tables. */
+export function hasRealNational(category: string): boolean {
+  return Boolean(NATIONAL_DATA_REAL[category]);
+}
+
+/**
+ * Percentile by linear interpolation between published anchors. Below the 10th
+ * and above the 90th there is no anchor to interpolate against, so the result
+ * is pinned at 9 and 90 and describePercentile() words it as a bound.
+ */
+export function estimatePercentile(salary: number, data: Omit<PercentileData, "mean">): number {
   const { p10, p25, p50, p75, p90 } = data;
 
-  if (salary <= p10) {
-    return Math.max(1, Math.round((salary / p10) * 10));
-  }
-  if (salary >= p90) {
-    const upperBound = p90 * 1.6;
-    if (salary >= upperBound) return 99;
-    return Math.min(99, Math.round(90 + ((salary - p90) / (upperBound - p90)) * 9));
-  }
+  if (salary < p10) return 9;
+  if (salary >= p90) return 90;
 
   const segments: [number, number, number, number][] = [
     [p10, p25, 10, 25],
@@ -512,8 +606,23 @@ export function estimatePercentile(salary: number, data: PercentileData): number
   ];
   for (const [w0, w1, pct0, pct1] of segments) {
     if (salary >= w0 && salary <= w1) {
+      // Guard against top-coded data where two anchors are identical.
+      if (w1 === w0) return pct1;
       return Math.round(pct0 + ((salary - w0) / (w1 - w0)) * (pct1 - pct0));
     }
   }
   return 50;
+}
+
+export function ordinal(n: number): string {
+  const s = n % 100;
+  if (s >= 11 && s <= 13) return `${n}th`;
+  return `${n}${["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
+}
+
+/** "at the 64th percentile", "above the 90th percentile", "below the 10th percentile". */
+export function describePercentile(salary: number, data: Omit<PercentileData, "mean">): string {
+  if (salary < data.p10) return "below the 10th percentile";
+  if (salary > data.p90) return "above the 90th percentile";
+  return `at the ${ordinal(estimatePercentile(salary, data))} percentile`;
 }

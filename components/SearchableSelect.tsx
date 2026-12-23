@@ -25,7 +25,7 @@ function Highlight({ text, query }: { text: string; query: string }) {
     <>
       {parts.map((p, i) =>
         re.test(p) ? (
-          <mark key={i} className="bg-blue-500/30 text-blue-300 rounded-sm not-italic">
+          <mark key={i} className="bg-blue-500/30 text-[color:var(--data)] rounded-sm not-italic">
             {p}
           </mark>
         ) : (
@@ -142,11 +142,7 @@ export default function SearchableSelect({
     el?.scrollIntoView({ block: "nearest" });
   }
 
-  const focusBorder = open
-    ? "border-blue-500/60 shadow-[0_0_0_3px_rgba(59,130,246,0.15)]"
-    : hasError
-    ? "border-red-500/50"
-    : "border-white/10 hover:border-white/20";
+
 
   return (
     <div ref={rootRef} className="relative" onKeyDown={onKeyDown}>
@@ -154,14 +150,16 @@ export default function SearchableSelect({
       <button
         type="button"
         onClick={() => (open ? closeMenu() : openMenu())}
-        className={`w-full flex items-center justify-between px-4 py-3.5 rounded-xl transition-all duration-200 cursor-pointer text-left ${focusBorder}`}
-        style={{ background: "rgba(255,255,255,0.05)", border: "1px solid", outline: "none" }}
+        className="field flex items-center justify-between cursor-pointer text-left"
       >
-        <span className={`text-sm font-medium truncate ${selectedLabel ? "text-slate-100" : "text-slate-500"}`}>
+        <span
+          className="text-sm truncate"
+          style={{ color: selectedLabel ? "var(--ink)" : "var(--ink-faint)" }}
+        >
           {selectedLabel || placeholder}
         </span>
         <svg
-          className={`w-4 h-4 text-slate-400 shrink-0 ml-2 transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+          className={`w-4 h-4 text-[color:var(--ink-muted)] shrink-0 ml-2 transition-transform duration-200 ${open ? "rotate-180" : ""}`}
           viewBox="0 0 20 20"
           fill="currentColor"
         >
@@ -176,22 +174,21 @@ export default function SearchableSelect({
       {/* Dropdown */}
       {open && (
         <div
-          className="absolute w-full mt-1.5 rounded-xl overflow-hidden anim-scale-in"
+          className="absolute w-full mt-1.5 overflow-hidden anim-scale-in"
           style={{
             zIndex: 9999,
-            background: "rgba(13, 18, 35, 0.97)",
-            backdropFilter: "blur(24px)",
-            border: "1px solid rgba(255,255,255,0.1)",
-            boxShadow: "0 20px 60px rgba(0,0,0,0.6)",
+            background: "var(--surface)",
+            border: "1px solid var(--rule-strong)",
+            boxShadow: "0 12px 32px rgba(21,32,27,0.14)",
             letterSpacing: "normal",
             wordSpacing: "normal",
           }}
         >
           {/* Search input */}
-          <div className="p-2 border-b border-white/[0.07]">
+          <div className="p-2" style={{ borderBottom: "1px solid var(--rule)" }}>
             <div className="relative">
               <svg
-                className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500 pointer-events-none"
+                className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[color:var(--ink-muted)] pointer-events-none"
                 viewBox="0 0 20 20"
                 fill="currentColor"
               >
@@ -207,8 +204,14 @@ export default function SearchableSelect({
                 value={query}
                 onChange={(e) => { setQuery(e.target.value); setHoveredIdx(-1); }}
                 placeholder="Search occupations…"
-                className="w-full pl-8 pr-3 py-2 rounded-lg text-sm text-slate-200 placeholder-slate-500 outline-none transition-all"
-                style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)" }}
+                className="w-full pl-8 pr-3 py-2 text-sm outline-none"
+                style={{
+                  background: "var(--paper-sunk)",
+                  border: "1px solid var(--rule)",
+                  borderRadius: "3px",
+                  color: "var(--ink)",
+                  fontFamily: "var(--font-sans)",
+                }}
               />
             </div>
           </div>
@@ -216,13 +219,13 @@ export default function SearchableSelect({
           {/* Option list */}
           <div ref={listRef} className="overflow-y-auto overscroll-contain py-1" style={{ maxHeight: "250px" }}>
             {flatFiltered.length === 0 ? (
-              <p className="px-4 py-6 text-center text-sm text-slate-500">
+              <p className="px-4 py-6 text-center text-sm text-[color:var(--ink-muted)]">
                 No results for &ldquo;{query}&rdquo;
               </p>
             ) : (
               filtered.map((group) => (
                 <div key={group.group}>
-                  <p className="px-3 pt-3 pb-1 text-[10px] font-semibold uppercase tracking-widest text-slate-600">
+                  <p className="px-3 pt-3 pb-1 label text-[color:var(--ink-faint)]">
                     {group.group}
                   </p>
                   {group.categories.map((cat) => {
@@ -237,12 +240,12 @@ export default function SearchableSelect({
                         onMouseEnter={() => setHoveredIdx(idx)}
                         onClick={() => pick(cat)}
                         className={`w-full flex items-center px-3 py-2 text-sm text-left transition-colors cursor-pointer ${
-                          isActive ? "bg-white/[0.06]" : ""
-                        } ${isSelected ? "text-blue-400" : "text-slate-300"}`}
+                          isActive ? "bg-[color:var(--data-soft)]" : ""
+                        } ${isSelected ? "text-[color:var(--data)]" : "text-[color:var(--ink)]"}`}
                       >
                         <Highlight text={cat.label} query={query} />
                         {isSelected && (
-                          <svg className="w-3.5 h-3.5 text-blue-400 shrink-0" viewBox="0 0 20 20" fill="currentColor">
+                          <svg className="w-3.5 h-3.5 text-[color:var(--data)] shrink-0" viewBox="0 0 20 20" fill="currentColor">
                             <path
                               fillRule="evenodd"
                               d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z"

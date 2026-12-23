@@ -1,175 +1,150 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { US_STATES, getStateOverallMedian } from "@/lib/blsData";
-import { SLUG_BY_STATE } from "@/lib/slugs";
+import {
+  US_STATES,
+  NATIONAL_ALL_OCCUPATIONS,
+  getStateOverall,
+  getPriceLevel,
+  adjustForPrices,
+} from "@/lib/blsData";
 import { fmt, pct } from "@/lib/format";
 import SalaryCalculator from "@/components/SalaryCalculator";
 
 const SITE_URL = "https://rankmysalary.com";
-const NATIONAL_MEDIAN = 49500;
+const US_MEDIAN = NATIONAL_ALL_OCCUPATIONS.p50;
+
+const byPay = Object.entries(US_STATES)
+  .map(([code, name]) => {
+    const wages = getStateOverall(code);
+    return { code, name: code === "DC" ? "Washington, D.C." : name, ...wages, price: getPriceLevel(code), adjusted: adjustForPrices(wages.p50, code) };
+  })
+  .sort((a, b) => b.p50 - a.p50);
+
+const adjustedRank = new Map(
+  [...byPay].sort((a, b) => b.adjusted - a.adjusted).map((r, i) => [r.code, i + 1]),
+);
+const rows = byPay.map((r, i) => {
+  const realRank = adjustedRank.get(r.code)!;
+  return { ...r, rank: i + 1, realRank, move: i + 1 - realRank };
+});
+
+const top = rows[0];
+const bottom = rows[rows.length - 1];
+const riser = [...rows].sort((a, b) => b.move - a.move)[0];
+const faller = [...rows].sort((a, b) => a.move - b.move)[0];
+
+const summary =
+  `Median pay is highest in ${top.name} (${fmt(top.p50)}) and lowest in ${bottom.name} (${fmt(bottom.p50)}). ` +
+  `See how all 51 rank once local prices are counted.`;
 
 export const metadata: Metadata = {
-  title: "Salary Comparison by State — 2024 BLS Data | RankMySalary",
-  description:
-    "Compare median salaries across all 50 US states and Washington D.C. using official BLS OES May 2024 data. See which states pay the most and least across all occupations.",
+  title: "Median Salary by State, Before and After Cost of Living (2025)",
+  description: summary,
   alternates: { canonical: `${SITE_URL}/salary-comparison-by-state` },
-  openGraph: {
-    title: "Salary Comparison by State — 2024 BLS Data",
-    description:
-      "D.C. leads at $68,310, Mississippi trails at $40,095. See full state salary rankings from BLS OES 2024.",
-  },
+  openGraph: { title: "Median Salary by State, Before and After Cost of Living", description: summary },
 };
 
 const jsonLd = {
   "@context": "https://schema.org",
   "@type": "Dataset",
-  name: "US Median Salary by State — BLS OES May 2024",
+  name: "US median salary by state, before and after cost of living, 2025",
   description:
-    "Median annual wages for all workers across all 50 US states and Washington D.C., derived from Bureau of Labor Statistics OES May 2024 data.",
+    "Wage percentiles for all occupations in 50 states and Washington, D.C. (BLS, May 2025), with medians adjusted by BEA Regional Price Parities for 2025.",
   url: `${SITE_URL}/salary-comparison-by-state`,
   creator: { "@type": "Organization", name: "RankMySalary" },
-  isBasedOn: "https://www.bls.gov/oes/",
+  isBasedOn: ["https://www.bls.gov/oes/", "https://www.bea.gov/data/prices-inflation/regional-price-parities-state-and-metro-area"],
+  distribution: {
+    "@type": "DataDownload",
+    encodingFormat: "text/csv",
+    contentUrl: `${SITE_URL}/data/state-pay-2025.csv`,
+  },
 };
 
 export default function SalaryComparisonByState() {
-  const rows = Object.entries(US_STATES)
-    .map(([code, name]) => ({
-      code,
-      name,
-      median: getStateOverallMedian(code),
-      slug: SLUG_BY_STATE[code] ?? "",
-    }))
-    .sort((a, b) => b.median - a.median);
-
   return (
     <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
-      />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
 
-      <div className="max-w-[1100px] mx-auto px-4 md:px-6 pt-14 pb-8">
-        {/* Breadcrumb */}
-        <nav className="text-xs text-slate-600 mb-8 flex items-center gap-1.5">
-          <Link href="/" className="hover:text-slate-400 transition-colors">Home</Link>
-          <span>›</span>
-          <span className="text-slate-500">Salary by State</span>
-        </nav>
-
-        <span
-          className="text-[11px] font-bold uppercase tracking-widest"
-          style={{ color: "#06b6d4" }}
-        >
-          BY STATE
-        </span>
-
-        <h1 className="text-4xl font-black text-white mt-2 mb-4 leading-tight">
-          Salary Comparison by State — 2024 BLS Data
-        </h1>
-
-        <p className="text-slate-400 text-lg max-w-2xl leading-relaxed mb-8">
-          How does your state stack up? Official BLS OES May 2024 median wages across all 50 states
-          and D.C. — ranked highest to lowest.
+      <div className="max-w-[1080px] mx-auto px-5 pt-14 pb-14">
+        <h1 className="mb-4 max-w-3xl">Which states pay the most, and where does pay go furthest?</h1>
+        <p className="lede mb-4">
+          Workers in {top.name} have the highest median pay in the country, at {fmt(top.p50)}.{" "}
+          {bottom.name} has the lowest, at {fmt(bottom.p50)}. The US median is {fmt(US_MEDIAN)}.
+        </p>
+        <p className="mb-4" style={{ maxWidth: "68ch" }}>
+          Local prices change the order. {riser.name} climbs from {ordinalWord(riser.rank)} to{" "}
+          {ordinalWord(riser.realRank)} once cost of living is counted, because prices there are{" "}
+          {Math.abs(100 - riser.price).toFixed(0)}% {riser.price < 100 ? "below" : "above"} the US
+          average. {faller.name} drops from {ordinalWord(faller.rank)} to{" "}
+          {ordinalWord(faller.realRank)}, with prices {Math.abs(100 - faller.price).toFixed(0)}%{" "}
+          {faller.price < 100 ? "below" : "above"} average.
+        </p>
+        <p className="mb-10 text-sm" style={{ color: "var(--ink-muted)", maxWidth: "72ch" }}>
+          These medians mix every job in a state, so they partly reflect which jobs are common
+          there. To compare the same job across states, open it from the{" "}
+          <Link href="/average-salary-by-occupation">list of occupations</Link>.
         </p>
 
-        <article className="max-w-2xl space-y-4 text-sm text-slate-400 leading-relaxed mb-10">
-          <p>
-            State wages vary dramatically across the United States — from $40,095 in Mississippi to
-            $68,310 in Washington D.C., a gap of more than 70%. These differences reflect industry
-            concentration, labor market competition, and regional cost pressures. High-wage states like
-            Washington and Massachusetts lead in technology and financial services; lower-wage states
-            skew toward agriculture, retail, and hospitality.
-          </p>
-          <p>
-            The table below shows the overall median annual wage for all workers in each state,
-            derived from BLS OES May 2024 regional wage indices applied to the national all-occupation
-            median of $49,500. These figures represent the midpoint of the full wage distribution —
-            half of all workers in that state earn more, half earn less. For occupation-specific state
-            comparisons, use the salary calculator below to see your exact percentile in any state.
-          </p>
-          <p>
-            Cost of living complicates the picture. A $60,000 salary in Mississippi has substantially
-            more purchasing power than the same amount in California. Remote workers can sometimes
-            capture the arbitrage — earning wages benchmarked to a high-cost state while living
-            somewhere more affordable. The BLS data gives you the wage side of that equation; pair it
-            with regional cost-of-living indices for a complete picture.
-          </p>
-        </article>
-
-        {/* State table */}
-        <div
-          className="rounded-xl overflow-hidden mb-16"
-          style={{ border: "1px solid rgba(255,255,255,0.08)" }}
-        >
-          <table className="w-full text-sm">
-            <thead>
-              <tr
-                style={{
-                  background: "rgba(15,23,42,0.9)",
-                  borderBottom: "1px solid rgba(255,255,255,0.08)",
-                }}
-              >
-                <th className="text-left px-5 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 w-12">
-                  Rank
-                </th>
-                <th className="text-left px-5 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  State
-                </th>
-                <th className="text-right px-5 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Median Wage
-                </th>
-                <th className="text-right px-5 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 hidden sm:table-cell">
-                  vs National
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row, i) => {
-                const delta = ((row.median - NATIONAL_MEDIAN) / NATIONAL_MEDIAN) * 100;
-                const isAbove = delta >= 0;
-                return (
-                  <tr
-                    key={row.code}
-                    style={{
-                      borderBottom: "1px solid rgba(255,255,255,0.04)",
-                      background:
-                        i % 2 === 0 ? "rgba(15,23,42,0.4)" : "transparent",
-                    }}
-                    className="hover:bg-white/[0.02] transition-colors"
-                  >
-                    <td className="px-5 py-3 text-slate-600 tabular-nums text-xs">{i + 1}</td>
-                    <td className="px-5 py-3 font-medium text-slate-200">{row.name}</td>
-                    <td className="px-5 py-3 text-right text-slate-300 font-semibold tabular-nums">
-                      {fmt(row.median)}
-                    </td>
-                    <td className="px-5 py-3 text-right hidden sm:table-cell">
-                      <span
-                        className="text-xs font-bold px-2 py-0.5 rounded"
-                        style={{
-                          background: isAbove
-                            ? "rgba(16,185,129,0.14)"
-                            : "rgba(239,68,68,0.14)",
-                          color: isAbove ? "#10b981" : "#ef4444",
-                        }}
-                      >
-                        {isAbove ? "+" : ""}
-                        {delta.toFixed(1)}%
+        <div className="panel p-6">
+          <div className="flex flex-wrap items-baseline justify-between gap-3 mb-5">
+            <h2 className="text-base">Median pay by state, all jobs</h2>
+            <a href="/data/state-pay-2025.csv" className="text-sm" style={{ fontFamily: "var(--font-sans)" }}>
+              Download the data (CSV)
+            </a>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="table-data" style={{ minWidth: "42rem" }}>
+              <thead>
+                <tr>
+                  <th>Rank</th>
+                  <th>State</th>
+                  <th style={{ textAlign: "right" }}>Median pay</th>
+                  <th style={{ textAlign: "right" }}>vs US</th>
+                  <th style={{ textAlign: "right" }}>Prices (US = 100)</th>
+                  <th style={{ textAlign: "right" }}>After cost of living</th>
+                  <th style={{ textAlign: "right" }}>New rank</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.code}>
+                    <td style={{ color: "var(--ink-muted)" }}>{r.rank}</td>
+                    <td>{r.name}</td>
+                    <td className="n">{fmt(r.p50)}</td>
+                    <td style={{ textAlign: "right", color: "var(--ink-muted)" }}>{pct(r.p50, US_MEDIAN)}</td>
+                    <td style={{ textAlign: "right", color: "var(--ink-muted)" }}>{r.price.toFixed(1)}</td>
+                    <td className="n">{fmt(r.adjusted)}</td>
+                    <td style={{ textAlign: "right" }}>
+                      {r.realRank}
+                      <span className="text-xs" style={{ color: "var(--ink-muted)" }}>
+                        {r.move === 0 ? " (same)" : r.move > 0 ? ` (up ${r.move})` : ` (down ${-r.move})`}
                       </span>
                     </td>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-xs mt-4" style={{ color: "var(--ink-muted)" }}>
+            Wages: BLS Occupational Employment and Wage Statistics, May 2025, all occupations.
+            Prices: BEA Regional Price Parities, all items, 2025. You may reuse this table with a
+            link to this page. <Link href="/methodology">How this is calculated</Link>
+          </p>
         </div>
-
-        <p className="text-xs text-slate-600 mb-16 -mt-12">
-          Source: BLS OES May 2024. State figures derived by applying BLS regional wage indices to
-          the national all-occupation median of $49,500.
-        </p>
       </div>
 
-      <SalaryCalculator />
+      <section className="max-w-[1080px] mx-auto px-5 mb-20" aria-labelledby="check-heading">
+        <h2 id="check-heading" className="mb-5">Check your own pay</h2>
+        <div className="panel p-6 max-w-[40rem]">
+          <SalaryCalculator embedded />
+        </div>
+      </section>
     </>
   );
+}
+
+function ordinalWord(n: number): string {
+  const s = n % 100;
+  if (s >= 11 && s <= 13) return `${n}th`;
+  return `${n}${["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
 }

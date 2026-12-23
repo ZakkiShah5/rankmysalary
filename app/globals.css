@@ -1,145 +1,283 @@
 @import "tailwindcss";
 
-/* ── Base ─────────────────────────────────────────────────────────────────── */
+/* ═══════════════════════════════════════════════════════════════════════════
+   RankMySalary — "ledger" design system
+
+   The site's argument is that employer-reported government wage data beats
+   crowdsourced estimates. The design has to carry that argument: a public
+   statistical reference, not a product landing page. Restraint is the point.
+
+   Colour does one job only:
+     --data  the wage distribution, links, anything drawn from BLS
+     --you   the reader's own position, and nothing else
+   If a third colour shows up, something has gone wrong.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
 :root {
-  --font-inter: "Inter", system-ui, -apple-system, sans-serif;
-  --bg-base: #0f172a;
-  --bg-card: rgba(30, 41, 59, 0.8);
-  --border-subtle: rgba(255, 255, 255, 0.1);
-  --border-hover: rgba(255, 255, 255, 0.18);
-  --text-primary: #f1f5f9;
-  --text-secondary: #94a3b8;
-  --text-muted: #475569;
+  /* Surfaces — cool ledger stock, not warm cream */
+  --paper:        #f1f4f0;
+  --paper-sunk:   #e8ece6;
+  --surface:      #ffffff;
+
+  /* Ink — green-black, warmer and softer than a neutral near-black */
+  --ink:          #15201b;
+  --ink-soft:     #38463f;
+  --ink-muted:    #58665e;
+  --ink-faint:    #8b968f;
+
+  /* Rules */
+  --rule:         #d9dfd7;
+  --rule-strong:  #bcc6b9;
+
+  /* The two semantic colours */
+  --data:         #1c5b49;
+  --data-soft:    #e3ede9;
+  --data-deep:    #123b2f;
+  --you:          #c0531c;
+  --you-soft:     #fbeade;
+
+  /* Supporting state colours — used for meaning, never decoration */
+  --warn:         #8a6410;
+  --warn-soft:    #fbf2dc;
+
+  --font-serif: var(--font-source-serif), Georgia, "Times New Roman", serif;
+  --font-sans:  var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
+
+  --measure: 68ch;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-faint: var(--ink-faint);
+  --color-rule: var(--rule);
+  --color-data: var(--data);
+  --color-you: var(--you);
+  --font-serif: var(--font-serif);
+  --font-sans: var(--font-sans);
 }
 
 *,
 *::before,
-*::after {
-  box-sizing: border-box;
-}
+*::after { box-sizing: border-box; }
 
-html {
-  scroll-behavior: smooth;
-}
+html { -webkit-text-size-adjust: 100%; }
 
 body {
-  background: linear-gradient(135deg, #0f172a 0%, #1a1f3a 50%, #0f172a 100%);
-  background-attachment: fixed;
-  color: var(--text-primary);
-  font-family: var(--font-inter);
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: 17px;
+  line-height: 1.6;
   min-height: 100dvh;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
-/* ── Scrollbar ────────────────────────────────────────────────────────────── */
-::-webkit-scrollbar { width: 5px; height: 5px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.1); border-radius: 999px; }
-::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.18); }
+/* Every figure in the product is a wage. Wages line up in columns or they
+   are hard to compare, so sans + tabular figures is the default for data. */
+.num,
+table,
+input,
+select,
+button,
+.ui {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
 
-/* ── Keyframes ────────────────────────────────────────────────────────────── */
-@keyframes fadeUp {
-  from { opacity: 0; transform: translateY(20px); }
+h1, h2, h3, h4 {
+  font-family: var(--font-serif);
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  line-height: 1.18;
+  text-wrap: balance;
+  color: var(--ink);
+}
+
+h1 { font-size: clamp(2rem, 1.3rem + 2.6vw, 3.1rem); }
+h2 { font-size: clamp(1.35rem, 1.1rem + 0.9vw, 1.75rem); }
+h3 { font-size: 1.15rem; }
+/* Headings inside panels ask for text-base; keep them below section headings. */
+h2.text-base { font-size: 1.15rem; }
+
+p { text-wrap: pretty; }
+
+a { color: var(--data); text-underline-offset: 0.18em; text-decoration-thickness: 0.06em; }
+a:hover { color: var(--data-deep); }
+
+::selection { background: var(--data-soft); color: var(--ink); }
+
+:focus-visible {
+  outline: 2px solid var(--data);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* ── Components ───────────────────────────────────────────────────────────── */
+@layer components {
+
+  /* The one raised surface. Hierarchy comes from rules and spacing elsewhere,
+     so this is deliberately the only element that lifts off the page. */
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+  }
+
+  .panel-sunk {
+    background: var(--paper-sunk);
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+  }
+
+  /* Legacy alias: older pages still say .glass. Same surface, no blur. */
+  .glass {
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+  }
+
+  .rule-top { border-top: 1px solid var(--rule); }
+
+  /* A label that reads as a caption rather than shouting in capitals. */
+  .label {
+    font-family: var(--font-sans);
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    color: var(--ink-muted);
+  }
+
+  .lede {
+    font-size: 1.12rem;
+    line-height: 1.6;
+    color: var(--ink-soft);
+    max-width: var(--measure);
+  }
+
+  .prose-measure { max-width: var(--measure); }
+
+  /* Buttons — flat, printed, no gradient or glow. */
+  .btn {
+    font-family: var(--font-sans);
+    font-weight: 600;
+    font-size: 0.95rem;
+    border-radius: 3px;
+    padding: 0.72rem 1.15rem;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+    cursor: pointer;
+  }
+
+  .btn-primary {
+    background: var(--data);
+    color: #fff;
+    border: 1px solid var(--data);
+  }
+  .btn-primary:hover { background: var(--data-deep); border-color: var(--data-deep); }
+  .btn-primary:disabled { background: var(--ink-faint); border-color: var(--ink-faint); cursor: not-allowed; }
+
+  .btn-quiet {
+    background: transparent;
+    color: var(--ink-soft);
+    border: 1px solid var(--rule-strong);
+  }
+  .btn-quiet:hover { background: var(--surface); color: var(--ink); border-color: var(--ink-faint); }
+
+  /* Inputs — a ruled field, like a form you'd fill in on paper. */
+  .field {
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    background: var(--surface);
+    border: 1px solid var(--rule-strong);
+    border-radius: 3px;
+    color: var(--ink);
+    padding: 0.68rem 0.8rem;
+    width: 100%;
+    transition: border-color 0.14s ease, box-shadow 0.14s ease;
+  }
+  .field::placeholder { color: var(--ink-faint); }
+  .field:focus {
+    outline: none;
+    border-color: var(--data);
+    box-shadow: 0 0 0 3px var(--data-soft);
+  }
+
+  /* Data tables: rules carry the structure, so no card around them. */
+  .table-data { width: 100%; border-collapse: collapse; font-family: var(--font-sans); }
+  .table-data th {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--ink-muted);
+    text-align: left;
+    padding: 0 0 0.5rem;
+    border-bottom: 1px solid var(--rule-strong);
+  }
+  .table-data td {
+    font-size: 0.9rem;
+    padding: 0.6rem 0;
+    border-bottom: 1px solid var(--rule);
+    font-variant-numeric: tabular-nums;
+  }
+  .table-data tr:last-child td { border-bottom: 0; }
+  .table-data .n { text-align: right; font-weight: 600; color: var(--ink); }
+
+  /* Marks the reader's own figure. The only place --you appears. */
+  .you-mark { color: var(--you); font-weight: 700; }
+  .you-chip {
+    background: var(--you-soft);
+    color: var(--you);
+    border: 1px solid color-mix(in srgb, var(--you) 28%, transparent);
+    border-radius: 3px;
+    font-family: var(--font-sans);
+    font-weight: 600;
+  }
+
+  .note {
+    background: var(--warn-soft);
+    border: 1px solid color-mix(in srgb, var(--warn) 25%, transparent);
+    border-radius: 4px;
+    color: var(--warn);
+  }
+}
+
+/* ── Motion ───────────────────────────────────────────────────────────────── */
+/* One orchestrated reveal on the result, because something genuinely changed.
+   No scroll-triggered entrances anywhere. */
+@keyframes markIn {
+  from { opacity: 0; transform: translateY(4px); }
   to   { opacity: 1; transform: translateY(0); }
 }
 
-@keyframes fadeIn {
-  from { opacity: 0; }
-  to   { opacity: 1; }
+.anim-mark { animation: markIn 0.34s cubic-bezier(0.16, 1, 0.3, 1) both; }
+
+/* Legacy animation aliases from the previous theme, neutralised so old
+   markup keeps working without the old fade-up-everything behaviour. */
+.anim-fade-up,
+.anim-fade-in,
+.anim-scale-in { animation: markIn 0.3s ease both; }
+.delay-1 { animation-delay: 0.05s; }
+.delay-2 { animation-delay: 0.1s; }
+.delay-3 { animation-delay: 0.15s; }
+.delay-4 { animation-delay: 0.2s; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
-@keyframes scaleIn {
-  from { opacity: 0; transform: scale(0.96); }
-  to   { opacity: 1; transform: scale(1); }
-}
-
-@keyframes shimmer {
-  0%   { background-position: -200% center; }
-  100% { background-position:  200% center; }
-}
-
-@keyframes pulseRing {
-  0%   { transform: scale(1);    opacity: 0.6; }
-  100% { transform: scale(1.35); opacity: 0; }
-}
-
-/* ── Utility classes ─────────────────────────────────────────────────────── */
-@layer utilities {
-
-  /* Glass card — dark slate panel */
-  .glass {
-    background: rgba(30, 41, 59, 0.75);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-  }
-
-  .glass-hover:hover {
-    background: rgba(30, 41, 59, 0.9);
-    border-color: rgba(255, 255, 255, 0.16);
-  }
-
-  /* Input base */
-  .input-glass {
-    background: rgba(15, 23, 42, 0.6);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    color: #f1f5f9;
-    outline: none;
-    transition: border-color 0.18s, box-shadow 0.18s, background 0.18s;
-  }
-
-  .input-glass:focus {
-    background: rgba(15, 23, 42, 0.8);
-    border-color: rgba(59, 130, 246, 0.6);
-    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.14);
-  }
-
-  .input-glass::placeholder { color: #334155; }
-
-  /* Animations */
-  .anim-fade-up  { animation: fadeUp  0.6s cubic-bezier(0.16, 1, 0.3, 1) both; }
-  .anim-fade-in  { animation: fadeIn  0.4s ease both; }
-  .anim-scale-in { animation: scaleIn 0.45s cubic-bezier(0.16, 1, 0.3, 1) both; }
-
-  .delay-1 { animation-delay: 0.1s; }
-  .delay-2 { animation-delay: 0.2s; }
-  .delay-3 { animation-delay: 0.3s; }
-  .delay-4 { animation-delay: 0.4s; }
-
-  /* Gradient text — Finance Blue to Cyan */
-  .gradient-text {
-    background: linear-gradient(135deg, #3b82f6 0%, #06b6d4 100%);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-  }
-
-  /* Gradient CTA button — Finance Blue to Cyan */
-  .btn-gradient {
-    background: linear-gradient(135deg, #3b82f6 0%, #06b6d4 100%);
-    color: white;
-    font-weight: 600;
-    transition: opacity 0.18s, transform 0.18s, box-shadow 0.18s;
-    box-shadow: 0 4px 20px rgba(59, 130, 246, 0.35);
-  }
-
-  .btn-gradient:hover {
-    opacity: 0.92;
-    transform: translateY(-1px) scale(1.01);
-    box-shadow: 0 8px 32px rgba(59, 130, 246, 0.5);
-  }
-
-  .btn-gradient:active {
-    transform: translateY(0) scale(0.99);
-    box-shadow: 0 2px 12px rgba(59, 130, 246, 0.3);
-  }
-
-  /* Glow pulse dot */
-  .pulse-dot::before {
-    content: "";
-    position: absolute;
-    inset: -4px;
-    border-radius: 50%;
-    background: inherit;
-    animation: pulseRing 1.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
-  }
+/* ── Print ────────────────────────────────────────────────────────────────── */
+/* Printing from a calculator result gives the pay report and nothing else. */
+@media print {
+  body:has(.print-area) *:not(:has(.print-area)):not(.print-area):not(.print-area *) { display: none; }
+  body, .print-area { background: #fff; border: 0; }
+  .print-area .no-print { display: none; }
 }

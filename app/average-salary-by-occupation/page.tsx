@@ -1,48 +1,51 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { JOB_CATEGORIES, getOccupationData } from "@/lib/blsData";
+import { JOB_CATEGORIES, getOccupationData, hasRealNational } from "@/lib/blsData";
 import { SLUG_BY_KEY } from "@/lib/slugs";
 import { fmt } from "@/lib/format";
 import SalaryCalculator from "@/components/SalaryCalculator";
 
 const SITE_URL = "https://rankmysalary.com";
 
+// BLS publishes no annual wage for one group (performers), so it is left out.
+const rows = JOB_CATEGORIES.filter((cat) => hasRealNational(cat.value)).map((cat) => {
+  const { national } = getOccupationData(cat.value, "AL");
+  return {
+    key: cat.value,
+    label: cat.label,
+    slug: SLUG_BY_KEY[cat.value] ?? "",
+    p10: national.p10,
+    median: national.p50,
+    p90: national.p90,
+  };
+}).sort((a, b) => b.median - a.median);
+
+const top = rows[0];
+const bottom = rows[rows.length - 1];
+const widest = [...rows].sort((a, b) => b.p90 / b.median - a.p90 / a.median)[0];
+const software = rows.find((r) => r.key === "tech-software")!;
+
 export const metadata: Metadata = {
-  title: "Average Salary by Occupation 2024 — All 116 Jobs Ranked | RankMySalary",
-  description:
-    "Full ranking of median salaries across 116 occupation categories using BLS OES May 2024 data. Physicians lead at $229,300; food servers trail at $32,000.",
+  title: `Average Salary by Occupation: ${rows.length} Jobs Ranked (2025 BLS)`,
+  description: `Median pay for ${rows.length} US occupations, ranked. ${top.label} lead at ${fmt(top.median)}; ${bottom.label} are lowest at ${fmt(bottom.median)}. BLS data, May 2025.`,
   alternates: { canonical: `${SITE_URL}/average-salary-by-occupation` },
   openGraph: {
-    title: "Average Salary by Occupation 2024 — 116 Jobs Ranked",
-    description:
-      "From physicians at $229,300 to food servers at $32,000 — full BLS OES 2024 median salary rankings for 116 occupation categories.",
+    title: `Average Salary by Occupation: ${rows.length} Jobs Ranked`,
+    description: `From ${fmt(bottom.median)} to ${fmt(top.median)}. BLS data, May 2025.`,
   },
 };
 
 const jsonLd = {
   "@context": "https://schema.org",
   "@type": "Dataset",
-  name: "US Median Salary by Occupation — BLS OES May 2024",
-  description:
-    "National median annual wages for 116 occupation categories, sourced from Bureau of Labor Statistics OES May 2024 national estimates.",
+  name: "US median salary by occupation, May 2025",
+  description: `National median annual wages for ${rows.length} occupations, from the Bureau of Labor Statistics May 2025 estimates.`,
   url: `${SITE_URL}/average-salary-by-occupation`,
   creator: { "@type": "Organization", name: "RankMySalary" },
   isBasedOn: "https://www.bls.gov/oes/",
 };
 
 export default function AverageSalaryByOccupation() {
-  const rows = JOB_CATEGORIES.map((cat) => {
-    const { national } = getOccupationData(cat.value, "AL");
-    return {
-      key: cat.value,
-      label: cat.label,
-      slug: SLUG_BY_KEY[cat.value] ?? "",
-      p10: national.p10,
-      median: national.p50,
-      p90: national.p90,
-    };
-  }).sort((a, b) => b.median - a.median);
-
   return (
     <>
       <script
@@ -52,80 +55,67 @@ export default function AverageSalaryByOccupation() {
 
       <div className="max-w-[1100px] mx-auto px-4 md:px-6 pt-14 pb-8">
         {/* Breadcrumb */}
-        <nav className="text-xs text-slate-600 mb-8 flex items-center gap-1.5">
-          <Link href="/" className="hover:text-slate-400 transition-colors">Home</Link>
+        <nav className="text-xs text-[color:var(--ink-faint)] mb-8 flex items-center gap-1.5">
+          <Link href="/" className="hover:text-[color:var(--ink-muted)] transition-colors">Home</Link>
           <span>›</span>
-          <span className="text-slate-500">Average Salary by Occupation</span>
+          <span className="text-[color:var(--ink-muted)]">Average Salary by Occupation</span>
         </nav>
 
         <span
-          className="text-[11px] font-bold uppercase tracking-widest"
-          style={{ color: "#06b6d4" }}
+          className="label"
+          style={{ color: "var(--data)" }}
         >
-          SALARY DATA
+          Salary data
         </span>
 
-        <h1 className="text-4xl font-black text-white mt-2 mb-4 leading-tight">
-          Average Salary by Occupation 2024
+        <h1 className="text-4xl font-black text-[color:var(--ink)] mt-2 mb-4 leading-tight">
+          Average Salary by Occupation
         </h1>
 
-        <p className="text-slate-400 text-lg max-w-2xl leading-relaxed mb-8">
-          All 116 occupation categories ranked by national median salary — official BLS OES May 2024
-          data. Click any occupation for a full state-by-state breakdown.
+        <p className="text-[color:var(--ink-muted)] text-lg max-w-2xl leading-relaxed mb-8">
+          {rows.length} occupations ranked by national median pay. Open any job to compare states.
         </p>
 
-        <article className="max-w-2xl space-y-4 text-sm text-slate-400 leading-relaxed mb-10">
+        <article className="max-w-2xl space-y-4 text-sm text-[color:var(--ink-muted)] leading-relaxed mb-10">
           <p>
-            The spread between the highest- and lowest-paying occupations in the United States is
-            enormous. Physicians and surgeons earn a national median of $229,300 — more than seven
-            times the $32,000 median for food servers and waitstaff. Three sectors dominate the top of
-            the table: healthcare (physicians, dentists, pharmacists), management (executives, IT
-            managers, financial managers), and technology (software developers, data scientists,
-            cybersecurity).
+            {top.label} earn the most, with a median of {fmt(top.median)}. That is{" "}
+            {(top.median / bottom.median).toFixed(1)} times the {fmt(bottom.median)} median for{" "}
+            {bottom.label}.
           </p>
           <p>
-            The 10th–90th percentile range shown below illustrates how wide wage distributions are
-            within a single occupation category. Software developers span from $74,620 (10th
-            percentile) to $208,000+ (90th percentile) — a nearly 3x range that reflects differences
-            in specialization, employer size, and geography. Knowing your median isn&rsquo;t enough;
-            knowing your percentile within that occupation tells you far more about your market
-            position.
-          </p>
-          <p>
-            All figures are national estimates from BLS OES May 2024. State-level wages differ
-            significantly — California and Washington salaries can run 20–30% above national medians
-            in technology roles, while Southern and Midwestern states often pay 10–20% below national
-            for the same occupations. Click any occupation in the table to see the full state
-            breakdown and calculate your exact percentile.
+            A median hides how wide pay is inside one job. {software.label} run from{" "}
+            {fmt(software.p10)} at the 10th percentile to {fmt(software.p90)} at the 90th. The
+            widest top end belongs to {widest.label}, where the 90th percentile is{" "}
+            {(widest.p90 / widest.median).toFixed(1)} times the median.
           </p>
         </article>
 
         {/* Occupation table */}
         <div
           className="rounded-xl overflow-hidden mb-4"
-          style={{ border: "1px solid rgba(255,255,255,0.08)" }}
+          style={{ border: "1px solid var(--rule)" }}
         >
           <table className="w-full text-sm">
             <thead>
               <tr
                 style={{
-                  background: "rgba(15,23,42,0.9)",
-                  borderBottom: "1px solid rgba(255,255,255,0.08)",
+                  background: "var(--paper-sunk)",
+                  borderBottom: "1px solid var(--rule)",
                 }}
               >
-                <th className="text-left px-5 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 w-12">
+                <th className="text-left px-5 py-3.5 text-[11.5px] font-semibold text-[color:var(--ink-muted)] w-12">
                   #
                 </th>
-                <th className="text-left px-5 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <th className="text-left px-5 py-3.5 text-[11.5px] font-semibold text-[color:var(--ink-muted)]">
                   Occupation
                 </th>
-                <th className="text-right px-5 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <th className="text-right px-5 py-3.5 text-[11.5px] font-semibold text-[color:var(--ink-muted)]">
                   Median
                 </th>
-                <th className="text-right px-5 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 hidden md:table-cell">
+                <th className="text-right px-5 py-3.5 text-[11.5px] font-semibold text-[color:var(--ink-muted)] hidden md:table-cell">
                   10th Pct
                 </th>
-                <th className="text-right px-5 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 hidden md:table-cell">
+                <th className="text-right px-5 py-3.5 text-[11.5px] font-semibold text-[color:var(--ink-muted)] hidden md:table-cell">
                   90th Pct
                 </th>
               </tr>
@@ -135,32 +125,32 @@ export default function AverageSalaryByOccupation() {
                 <tr
                   key={row.key}
                   style={{
-                    borderBottom: "1px solid rgba(255,255,255,0.04)",
+                    borderBottom: "1px solid var(--paper-sunk)",
                     background:
-                      i % 2 === 0 ? "rgba(15,23,42,0.4)" : "transparent",
+                      i % 2 === 0 ? "var(--paper-sunk)" : "transparent",
                   }}
-                  className="hover:bg-white/[0.02] transition-colors"
+                  className="hover:bg-[color:var(--paper-sunk)] transition-colors"
                 >
-                  <td className="px-5 py-3 text-slate-600 tabular-nums text-xs">{i + 1}</td>
+                  <td className="px-5 py-3 text-[color:var(--ink-faint)] tabular-nums text-xs">{i + 1}</td>
                   <td className="px-5 py-3">
                     {row.slug ? (
                       <Link
                         href={`/salary/${row.slug}`}
-                        className="text-slate-200 hover:text-blue-400 transition-colors font-medium"
+                        className="text-[color:var(--ink)] hover:text-[color:var(--data)] transition-colors font-medium"
                       >
                         {row.label}
                       </Link>
                     ) : (
-                      <span className="text-slate-200 font-medium">{row.label}</span>
+                      <span className="text-[color:var(--ink)] font-medium">{row.label}</span>
                     )}
                   </td>
-                  <td className="px-5 py-3 text-right font-semibold text-slate-300 tabular-nums">
+                  <td className="px-5 py-3 text-right font-semibold text-[color:var(--ink)] tabular-nums">
                     {fmt(row.median)}
                   </td>
-                  <td className="px-5 py-3 text-right text-slate-500 tabular-nums hidden md:table-cell">
+                  <td className="px-5 py-3 text-right text-[color:var(--ink-muted)] tabular-nums hidden md:table-cell">
                     {fmt(row.p10)}
                   </td>
-                  <td className="px-5 py-3 text-right text-slate-500 tabular-nums hidden md:table-cell">
+                  <td className="px-5 py-3 text-right text-[color:var(--ink-muted)] tabular-nums hidden md:table-cell">
                     {fmt(row.p90)}
                   </td>
                 </tr>
@@ -169,14 +159,17 @@ export default function AverageSalaryByOccupation() {
           </table>
         </div>
 
-        <p className="text-xs text-slate-600 mb-16">
-          Source: BLS OES May 2024 national estimates. 116 occupation groups covering all major SOC
-          categories. Click an occupation to see state breakdowns and calculate your personal
-          percentile.
+        <p className="text-xs text-[color:var(--ink-faint)] mb-16">
+          Source: BLS Occupational Employment and Wage Statistics, May 2025, national estimates.
         </p>
       </div>
 
-      <SalaryCalculator />
+      <section className="max-w-[1080px] mx-auto px-5 mb-20" aria-labelledby="check-heading">
+        <h2 id="check-heading" className="mb-5">Check your own pay</h2>
+        <div className="panel p-6 max-w-[40rem]">
+          <SalaryCalculator embedded />
+        </div>
+      </section>
     </>
   );
 }

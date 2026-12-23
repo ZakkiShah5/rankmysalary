@@ -8,7 +8,8 @@ import {
   SLUG_BY_KEY,
   ALIAS_TO_CANONICAL,
 } from "@/lib/slugs";
-import { getOccupationData, US_STATES, JOB_CATEGORIES } from "@/lib/blsData";
+import { getOccupationData, JOB_CATEGORIES, isTopCoded, getRankedStates, adjustForPrices, getPriceLevel } from "@/lib/blsData";
+import { INDEX_STATE_PAGES } from "@/lib/site";
 import { fmt, pct } from "@/lib/format";
 import SalaryCalculator from "@/components/SalaryCalculator";
 import FAQAccordion from "@/components/FAQAccordion";
@@ -36,19 +37,24 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const st = STATE_BY_SLUG[stateSlug];
   if (!occ || !st) return {};
 
-  const { national, state } = getOccupationData(occ.key, st.code);
-  const diff = pct(state.p50, national.p50);
+  const { national, state, stateIsEstimated } = getOccupationData(occ.key, st.code);
+  const diff = pct(state.p50, national.p50).replace(/^[+-]/, "");
   const dir = state.p50 >= national.p50 ? "above" : "below";
 
+  const source = stateIsEstimated
+    ? "Our estimate, based on BLS wage data national data."
+    : "BLS wage data, May 2025.";
+
   return {
-    title: `${occ.label} Salary in ${st.name} — Percentile Rankings (2024)`,
-    description: `The median ${occ.label} salary in ${st.name} is ${fmt(state.p50)}, ${diff} ${dir} the national median of ${fmt(national.p50)}. See the full percentile breakdown — BLS OES 2024 data.`,
+    title: `${occ.label} Salary in ${st.name} — Percentile Rankings (2025)`,
+    description: `The median ${occ.label} salary in ${st.name} is ${fmt(state.p50)}, ${diff} ${dir} the national median of ${fmt(national.p50)}. See the full percentile breakdown. ${source}`,
     alternates: {
       canonical: `https://rankmysalary.com/salary/${ALIAS_TO_CANONICAL[occSlug] ?? occSlug}/${stateSlug}`,
     },
+    robots: { index: INDEX_STATE_PAGES && !stateIsEstimated, follow: true },
     openGraph: {
-      title: `${occ.label} Salary in ${st.name} (2024)`,
-      description: `Median: ${fmt(state.p50)} · ${diff} vs national · BLS OES 2024`,
+      title: `${occ.label} Salary in ${st.name} (2025)`,
+      description: `Median: ${fmt(state.p50)} · ${diff} vs national`,
     },
   };
 }
@@ -63,6 +69,14 @@ function generateStateIntro(
   stateRank: number,
   totalStates: number,
 ): string {
+  // No published figure, so no rank to report.
+  if (stateRank === 0) {
+    return (
+      `BLS does not publish a wage for ${occLabel} in ${stName}. Our estimate is a median of ` +
+      `${fmt(state.p50)}, with the middle half between ${fmt(state.p25)} and ${fmt(state.p75)}. ` +
+      `Nationally the published median is ${fmt(national.p50)}.`
+    );
+  }
   const absDiff = Math.round(Math.abs(((state.p50 - national.p50) / national.p50) * 100));
   const dir = state.p50 >= national.p50 ? "above" : "below";
   const diffPhrase =
@@ -76,8 +90,8 @@ function generateStateIntro(
     if (stateRank === 1) return "the single highest-paying state";
     if (stateRank <= 3) return "one of the three highest-paying states";
     if (stateRank <= q) return "in the top quartile of states";
-    if (stateRank <= q * 2) return "above the national average";
-    if (stateRank <= q * 3) return "below the national average";
+    if (stateRank <= q * 2) return "in the upper half of states";
+    if (stateRank <= q * 3) return "in the lower half of states";
     if (stateRank >= totalStates - 2) return "one of the lowest-paying states";
     return "in the bottom quartile of states";
   }
@@ -97,9 +111,9 @@ function generateStateIntro(
       `This makes ${stName} ${rankPhrase()} in the US. The middle 50% of ${occLabel} in ` +
       `${stName} fall between ${fmt(state.p25)} and ${fmt(state.p75)} annually, while the ` +
       `top 10% take home more than ${fmt(state.p90)}. Entry-level positions typically start ` +
-      `near ${fmt(state.p10)}. The mean wage of ${fmt(state.mean)} sits ${meanDir} the ` +
+      `than ${fmt(state.p10)}. The mean wage of ${fmt(state.mean)} sits ${meanDir} the ` +
       `median, reflecting the shape of the wage distribution in this state. Use the ` +
-      `calculator above to find your exact percentile within ${stName}'s distribution.`
+      `calculator below to find your exact percentile within ${stName}'s distribution.`
     );
   }
 
@@ -111,7 +125,7 @@ function generateStateIntro(
       `starts at ${fmt(state.p10)}, the 75th percentile reaches ${fmt(state.p75)}, and the ` +
       `top 10% of earners clear ${fmt(state.p90)}. The state mean of ${fmt(state.mean)} ` +
       `sits ${meanDir} the median, reflecting the spread of high earners at the top of the ` +
-      `distribution. Use the percentile calculator above to see exactly where your salary ` +
+      `distribution. Use the percentile calculator below to see exactly where your salary ` +
       `ranks among ${occLabel} in ${stName}.`
     );
   }
@@ -123,17 +137,17 @@ function generateStateIntro(
     `putting it ${rankPhrase()}. Workers between the 25th and 75th percentile earn ` +
     `${fmt(state.p25)} to ${fmt(state.p75)} annually, while the top 10% in ${stName} earn ` +
     `more than ${fmt(state.p90)}, compared to the national 90th-percentile of ` +
-    `${fmt(national.p90)}. Entry-level salaries near the 10th percentile start around ` +
-    `${fmt(state.p10)}. Use the calculator above to benchmark your pay against ` +
+    `${fmt(national.p90)}. The 10th percentile is ` +
+    `${fmt(state.p10)}. Use the calculator below to benchmark your pay against ` +
     `${stName}'s complete wage distribution for this role.`
   );
 }
 
 function BenchmarkRow({ label, value }: { label: string; value: number }) {
   return (
-    <tr className="border-b border-white/[0.05] last:border-0">
-      <td className="py-3 pr-4 text-sm text-slate-400">{label}</td>
-      <td className="py-3 text-sm font-semibold text-white tabular-nums">{fmt(value)}</td>
+    <tr className="border-b border-[color:var(--rule)] last:border-0">
+      <td className="py-3 pr-4 text-sm text-[color:var(--ink-muted)]">{label}</td>
+      <td className="py-3 text-sm font-semibold text-[color:var(--ink)] tabular-nums num">{fmt(value)}</td>
     </tr>
   );
 }
@@ -144,27 +158,26 @@ export default async function StatePage({ params }: Props) {
   const st = STATE_BY_SLUG[stateSlug];
   if (!occ || !st) notFound();
 
-  const { national, state } = getOccupationData(occ.key, st.code);
+  const { national, state, stateIsEstimated } = getOccupationData(occ.key, st.code);
+  const topCoded = isTopCoded(state);
 
   const diffPct = pct(state.p50, national.p50);
   const diffSign = state.p50 >= national.p50 ? "above" : "below";
-  const diffColor = state.p50 >= national.p50 ? "#4ade80" : "#f87171";
 
-  // All states sorted for context — where does this state rank?
-  const allStates = Object.entries(US_STATES)
-    .map(([code, name]) => ({
-      code,
-      name,
-      slug: SLUG_BY_STATE[code] ?? "",
-      median: getOccupationData(occ.key, code).state.p50,
-    }))
-    .sort((a, b) => b.median - a.median);
-
+  // Rank among states with a published figure. 0 when this one is an estimate.
+  const allStates = getRankedStates(occ.key).map((s) => ({
+    code: s.code,
+    name: s.name,
+    slug: SLUG_BY_STATE[s.code] ?? "",
+    median: s.data.p50,
+  }));
   const stateRank = allStates.findIndex((s) => s.code === st.code) + 1;
+  const adjusted = adjustForPrices(state.p50, st.code);
+  const priceLevel = getPriceLevel(st.code);
 
   // 5 nearby states for "explore other states" links
   const rankIdx = stateRank - 1;
-  const nearbyStates = allStates
+  const nearbyStates = stateRank === 0 ? [] : allStates
     .slice(Math.max(0, rankIdx - 2), rankIdx + 3)
     .filter((s) => s.code !== st.code)
     .slice(0, 4);
@@ -179,10 +192,10 @@ export default async function StatePage({ params }: Props) {
         slug: SLUG_BY_KEY[c.value] ?? "",
         stateMedian: d.state.p50,
         vsNational: pct(d.state.p50, d.national.p50),
-        isAbove: d.state.p50 >= d.national.p50,
+        estimated: d.stateIsEstimated,
       };
     })
-    .filter((o) => o.key !== occ.key && o.slug)
+    .filter((o) => o.key !== occ.key && o.slug && !o.estimated)
     .sort((a, b) => b.stateMedian - a.stateMedian)
     .slice(0, 5);
 
@@ -206,23 +219,25 @@ export default async function StatePage({ params }: Props) {
         <div className="relative px-6 pt-20 pb-10 text-center overflow-hidden">
           <div className="relative">
             {/* Breadcrumb */}
-            <nav aria-label="Breadcrumb" className="flex items-center justify-center gap-2 text-xs text-slate-600 mb-4">
-              <Link href="/" className="hover:text-slate-400 transition-colors">Home</Link>
+            <nav aria-label="Breadcrumb" className="flex items-center justify-center gap-2 text-xs text-[color:var(--ink-faint)] mb-4">
+              <Link href="/" className="hover:text-[color:var(--ink-muted)] transition-colors">Home</Link>
               <span>/</span>
-              <Link href={`/salary/${occSlug}`} className="hover:text-slate-400 transition-colors">
+              <Link href={`/salary/${occSlug}`} className="hover:text-[color:var(--ink-muted)] transition-colors">
                 {occ.label}
               </Link>
               <span>/</span>
-              <span className="text-slate-500">{st.name}</span>
+              <span className="text-[color:var(--ink-muted)]">{st.name}</span>
             </nav>
 
             <h1
-              className="font-black tracking-tight text-white mb-3 leading-tight"
+              className="font-black tracking-tight text-[color:var(--ink)] mb-3 leading-tight"
               style={{ fontSize: "clamp(26px, 4vw, 42px)" }}
             >
               {occ.label} Salary in {st.name}
-              <span className="block text-slate-400 font-semibold mt-1" style={{ fontSize: "clamp(14px, 2vw, 19px)" }}>
-                Percentile Rankings — BLS OES 2024
+              <span className="block text-[color:var(--ink-muted)] font-semibold mt-1" style={{ fontSize: "clamp(14px, 2vw, 19px)" }}>
+                {stateIsEstimated
+                  ? "Our estimate, based on BLS wage data"
+                  : "BLS wage data, May 2025"}
               </span>
             </h1>
 
@@ -230,34 +245,59 @@ export default async function StatePage({ params }: Props) {
             <div className="flex items-center justify-center gap-4 mt-4 flex-wrap">
               <div
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-semibold"
-                style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.09)" }}
+                style={{ background: "var(--paper-sunk)", border: "1px solid var(--rule)" }}
               >
-                <span className="text-slate-400">{st.name} median:</span>
-                <span className="text-white font-bold">{fmt(state.p50)}</span>
+                <span className="text-[color:var(--ink-muted)]">{st.name} median:</span>
+                <span className="text-[color:var(--ink)] font-bold">{fmt(state.p50)}</span>
               </div>
               <div
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-bold"
                 style={{
-                  background: state.p50 >= national.p50 ? "rgba(74,222,128,0.12)" : "rgba(248,113,113,0.12)",
-                  border: `1px solid ${diffColor}33`,
-                  color: diffColor,
+                  background: "var(--data-soft)",
+                  border: "1px solid color-mix(in srgb, var(--data) 25%, transparent)",
+                  color: "var(--data)",
                 }}
               >
-                {diffPct} {diffSign} national median
+                {diffPct.replace(/^[+-]/, "")} {diffSign} national median
               </div>
+{stateRank > 0 && (
               <div
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm"
-                style={{ background: "rgba(59,130,246,0.1)", border: "1px solid rgba(59,130,246,0.2)", color: "#60a5fa" }}
+                style={{ background: "var(--data-soft)", border: "1px solid color-mix(in srgb, var(--data) 22%, transparent)", color: "var(--data)" }}
               >
                 #{stateRank} of {allStates.length} states
               </div>
+              )}
             </div>
           </div>
         </div>
 
+        {/* ── Estimate disclosure ───────────────────────────────────────────── */}
+        {stateIsEstimated && (
+          <div className="mx-4 md:mx-6 mb-6">
+            <div
+              className="rounded-xl p-4 flex gap-3"
+              style={{ background: "var(--warn-soft)", border: "1px solid color-mix(in srgb, var(--warn) 30%, transparent)" }}
+            >
+              <svg className="w-5 h-5 shrink-0 mt-0.5" style={{ color: "var(--warn)" }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" />
+              </svg>
+              <p className="text-[13px] leading-relaxed" style={{ color: "var(--warn)" }}>
+                <strong className="font-semibold">These {st.name} figures are estimates.</strong>{" "}
+                BLS does not publish this job for {st.name}, so we scaled its national wages by
+                how {st.name} pay compares with the US overall. The national figures come
+                straight from BLS.{" "}
+                <Link href="/methodology" className="underline">
+                  How we calculate this
+                </Link>
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* ── Salary overview paragraph ─────────────────────────────────────── */}
         <div className="mx-4 md:mx-6 mb-6">
-          <p className="text-sm text-slate-400 leading-relaxed max-w-3xl">
+          <p className="text-sm text-[color:var(--ink-muted)] leading-relaxed max-w-3xl">
             {generateStateIntro(
               occ.label,
               st.name,
@@ -267,13 +307,18 @@ export default async function StatePage({ params }: Props) {
               allStates.length,
             )}
           </p>
+          <p className="text-sm text-[color:var(--ink-muted)] leading-relaxed max-w-3xl mt-3">
+            Prices in {st.name} run {Math.abs(priceLevel - 100).toFixed(1)}%{" "}
+            {priceLevel >= 100 ? "above" : "below"} the US average, so that median buys about
+            what {fmt(adjusted)} buys at average US prices.
+          </p>
         </div>
 
         {/* ── Key stats strip ────────────────────────────────────────────────── */}
         <div className="mx-4 md:mx-6 mb-6">
-          <div className="glass rounded-2xl p-6">
-            <p className="text-[10px] font-semibold uppercase tracking-widest text-slate-500 mb-4">
-              {st.name} — {occ.label} Salary Percentiles
+          <div className="panel p-6">
+            <p className="label text-[color:var(--ink-muted)] mb-4">
+              {occ.label} in {st.name}
             </p>
             <div className="grid grid-cols-3 md:grid-cols-6 gap-4 text-center">
               {[
@@ -282,14 +327,23 @@ export default async function StatePage({ params }: Props) {
                 { label: "Median",   value: state.p50 },
                 { label: "Mean",     value: state.mean },
                 { label: "75th Pct", value: state.p75 },
-                { label: "90th Pct", value: state.p90 },
-              ].map(({ label, value }) => (
+                { label: "90th Pct", value: state.p90, capped: topCoded },
+              ].map(({ label, value, capped }) => (
                 <div key={label} className="flex flex-col gap-1">
-                  <span className="text-[10px] font-semibold uppercase tracking-widest text-slate-500">{label}</span>
-                  <span className="text-base font-bold text-white tabular-nums">{fmt(value)}</span>
+                  <span className="label text-[color:var(--ink-muted)]">{label}</span>
+                  <span className="text-base font-semibold text-[color:var(--ink)] tabular-nums num">
+                    {fmt(value)}{capped ? "+" : ""}
+                  </span>
                 </div>
               ))}
             </div>
+            {topCoded && (
+              <p className="text-[11px] text-[color:var(--ink-muted)] mt-4 leading-relaxed">
+                BLS does not publish wages above its reporting cap, so the 75th and 90th
+                percentiles for this occupation both sit at the cap. The true top-decile wage is
+                higher than shown and cannot be determined from public data.
+              </p>
+            )}
           </div>
         </div>
 
@@ -297,18 +351,17 @@ export default async function StatePage({ params }: Props) {
         <div className="mx-4 md:mx-6 mb-6 grid grid-cols-1 md:grid-cols-2 gap-6">
 
           {/* Calculator pre-filled with occupation + state */}
-          <div className="glass rounded-2xl p-6" style={{ boxShadow: "0 8px 40px rgba(0,0,0,0.45)" }}>
-            <h2 className="text-sm font-semibold text-slate-300 mb-5 tracking-wide">
-              Your {occ.label} Salary in {st.name}
-            </h2>
-            <SalaryCalculator initialCategory={occ.key} initialState={st.code} />
+          <div className="panel p-6">
+            <h2 className="text-base mb-1">Check your own pay</h2>
+            <p className="text-[13px] mb-5" style={{ color: "var(--ink-muted)" }}>
+              Already filled in for {occ.label.toLowerCase()} in {st.name}.
+            </p>
+            <SalaryCalculator initialCategory={occ.key} initialState={st.code} embedded />
           </div>
 
           {/* State benchmark detail */}
-          <div className="glass rounded-2xl p-6">
-            <h2 className="text-sm font-semibold text-slate-300 mb-5 tracking-wide">
-              {st.name} Salary Benchmarks
-            </h2>
+          <div className="panel p-6">
+            <h2 className="text-base mb-5">{st.name} wage range</h2>
             <table className="w-full mb-5">
               <tbody>
                 <BenchmarkRow label="10th percentile" value={state.p10} />
@@ -323,25 +376,24 @@ export default async function StatePage({ params }: Props) {
             {/* National comparison */}
             <div
               className="rounded-xl p-4"
-              style={{ background: "rgba(15,23,42,0.6)", border: "1px solid rgba(255,255,255,0.06)" }}
+              style={{ background: "var(--paper-sunk)", border: "1px solid var(--rule)" }}
             >
-              <p className="text-[10px] font-semibold uppercase tracking-widest text-slate-600 mb-3">vs National</p>
+              <p className="label text-[color:var(--ink-faint)] mb-3">Compared with national</p>
               {[
                 { label: "Median", state: state.p50, nat: national.p50 },
                 { label: "Mean",   state: state.mean, nat: national.mean },
                 { label: "Top 10%", state: state.p90, nat: national.p90 },
               ].map(({ label, state: sv, nat: nv }) => {
-                const isAbove = sv >= nv;
                 return (
-                  <div key={label} className="flex items-center justify-between py-1.5 border-b border-white/[0.04] last:border-0">
-                    <span className="text-xs text-slate-500">{label}</span>
+                  <div key={label} className="flex items-center justify-between py-1.5 border-b border-[color:var(--rule)] last:border-0">
+                    <span className="text-xs text-[color:var(--ink-muted)]">{label}</span>
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-semibold text-slate-300 tabular-nums">{fmt(sv)}</span>
+                      <span className="text-xs font-semibold text-[color:var(--ink)] tabular-nums">{fmt(sv)}</span>
                       <span
                         className="text-[10px] font-bold px-1.5 py-0.5 rounded"
                         style={{
-                          background: isAbove ? "rgba(74,222,128,0.12)" : "rgba(248,113,113,0.12)",
-                          color: isAbove ? "#4ade80" : "#f87171",
+                          background: "var(--paper-sunk)",
+                          color: "var(--ink-soft)",
                         }}
                       >
                         {pct(sv, nv)}
@@ -357,33 +409,33 @@ export default async function StatePage({ params }: Props) {
         {/* ── Explore nearby-ranked states ──────────────────────────────────── */}
         {nearbyStates.length > 0 && (
           <div className="mx-4 md:mx-6 mb-6">
-            <div className="glass rounded-2xl p-6">
-              <h2 className="text-sm font-semibold text-slate-300 mb-5 tracking-wide">
-                Compare to Nearby-Ranked States
+            <div className="panel p-6">
+              <h2 className="text-sm font-semibold text-[color:var(--ink)] mb-5 tracking-wide">
+                States that pay similarly
               </h2>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 {nearbyStates.map((s) => (
                   <Link
                     key={s.code}
                     href={`/salary/${occSlug}/${s.slug}`}
-                    className="flex flex-col gap-1 p-4 rounded-xl transition-all duration-200 hover:bg-white/[0.04] group"
-                    style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)" }}
+                    className="flex flex-col gap-1 p-4 rounded-xl transition-all duration-200 hover:bg-[color:var(--paper-sunk)] group"
+                    style={{ background: "var(--paper-sunk)", border: "1px solid var(--rule)" }}
                   >
-                    <span className="text-xs text-slate-500 font-medium">{s.name}</span>
-                    <span className="text-base font-bold text-white tabular-nums">{fmt(s.median)}</span>
+                    <span className="text-xs text-[color:var(--ink-muted)] font-medium">{s.name}</span>
+                    <span className="text-base font-semibold text-[color:var(--ink)] tabular-nums num">{fmt(s.median)}</span>
                     <span
                       className="text-[10px] font-semibold"
-                      style={{ color: s.median >= national.p50 ? "#4ade80" : "#f87171" }}
+                      style={{ color: "var(--ink-muted)" }}
                     >
                       {pct(s.median, national.p50)} vs national
                     </span>
                   </Link>
                 ))}
               </div>
-              <div className="mt-4 pt-4 border-t border-white/[0.06]">
+              <div className="mt-4 pt-4 border-t border-[color:var(--rule)]">
                 <Link
                   href={`/salary/${occSlug}`}
-                  className="inline-flex items-center gap-2 text-sm text-blue-400 hover:text-blue-300 transition-colors font-medium"
+                  className="inline-flex items-center gap-2 text-sm text-[color:var(--data)] hover:text-[color:var(--data-deep)] transition-colors font-medium"
                 >
                   ← View all states for {occ.label}
                 </Link>
@@ -395,9 +447,9 @@ export default async function StatePage({ params }: Props) {
         {/* ── Highest paying jobs in this state ────────────────────────── */}
         {topOccupations.length > 0 && (
           <div className="mx-4 md:mx-6 mb-6">
-            <div className="glass rounded-2xl p-6">
-              <h2 className="text-sm font-semibold text-slate-300 mb-5 tracking-wide">
-                Highest Paying Jobs in {st.name}
+            <div className="panel p-6">
+              <h2 className="text-sm font-semibold text-[color:var(--ink)] mb-5 tracking-wide">
+                Highest-paying jobs in {st.name}
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
                 {topOccupations.map((o, i) => (
@@ -405,19 +457,19 @@ export default async function StatePage({ params }: Props) {
                     key={o.key}
                     href={`/salary/${o.slug}/${stateSlug}`}
                     className="flex flex-col gap-1.5 p-4 rounded-xl transition-all duration-200 group"
-                    style={{ background: "rgba(59,130,246,0.08)", border: "1px solid rgba(59,130,246,0.18)" }}
+                    style={{ background: "var(--data-soft)", border: "1px solid var(--data-soft)" }}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-blue-400">#{i + 1}</span>
-                      <svg className="w-3.5 h-3.5 text-slate-600 group-hover:text-blue-400 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                      <span className="text-xs font-bold text-[color:var(--data)]">#{i + 1}</span>
+                      <svg className="w-3.5 h-3.5 text-[color:var(--ink-faint)] group-hover:text-[color:var(--data)] transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                         <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3" />
                       </svg>
                     </div>
-                    <span className="text-xs font-semibold text-white leading-tight">{o.label}</span>
-                    <span className="text-sm font-bold tabular-nums" style={{ color: "#4ade80" }}>{fmt(o.stateMedian)}</span>
+                    <span className="text-xs font-semibold text-[color:var(--ink)] leading-tight">{o.label}</span>
+                    <span className="text-sm font-semibold tabular-nums" style={{ fontFamily: "var(--font-sans)", color: "var(--ink)" }}>{fmt(o.stateMedian)}</span>
                     <span
                       className="text-[10px] font-semibold"
-                      style={{ color: o.isAbove ? "#10b981" : "#f87171" }}
+                      style={{ color: "var(--ink-muted)" }}
                     >
                       {o.vsNational} vs national
                     </span>
@@ -430,25 +482,31 @@ export default async function StatePage({ params }: Props) {
 
         {/* ── State-specific FAQ ────────────────────────────────────────────── */}
         <div className="mx-4 md:mx-6 mb-16">
-          <h2 className="text-xl font-bold text-slate-200 mb-6">
+          <h2 className="text-xl font-bold text-[color:var(--ink)] mb-6">
             {occ.label} Salary in {st.name} — FAQ
           </h2>
           <FAQAccordion items={[
             {
               q: `What is the average ${occ.label} salary in ${st.name}?`,
-              a: `According to BLS OES May 2024 data, the median ${occ.label} salary in ${st.name} is ${fmt(state.p50)} per year. The mean (average) is ${fmt(state.mean)}, which is ${state.mean > state.p50 ? "higher" : "lower"} than the median due to the distribution of wages in this state.`,
+              a: stateIsEstimated
+                ? `The estimated median ${occ.label} salary in ${st.name} is ${fmt(state.p50)} per year, with an estimated mean of ${fmt(state.mean)}. These figures are derived by scaling BLS OES May 2025 national wages by a ${st.name} wage index — they are not published BLS state figures.`
+                : `According to BLS OES May 2025 state data, the median ${occ.label} salary in ${st.name} is ${fmt(state.p50)} per year. The mean (average) is ${fmt(state.mean)}, which is ${state.mean > state.p50 ? "higher" : "lower"} than the median due to the distribution of wages in this state.`,
             },
             {
               q: `How does ${st.name} compare to the national average for ${occ.label}?`,
-              a: `${st.name} pays ${occ.label} ${diffPct} ${diffSign} the national median of ${fmt(national.p50)}. At ${fmt(state.p50)}, ${st.name} ranks #${stateRank} out of ${allStates.length} states for this occupation.`,
+              a: stateIsEstimated
+                ? `On our estimates, ${st.name} pays ${occ.label} ${diffPct.replace(/^[+-]/, "")} ${diffSign} the national median of ${fmt(national.p50)}. Because the estimate applies one wage index per state, this ranking reflects the state's overall wage level rather than conditions specific to this occupation.`
+                : `${st.name} pays ${occ.label} ${diffPct.replace(/^[+-]/, "")} ${diffSign} the national median of ${fmt(national.p50)}. At ${fmt(state.p50)}, ${st.name} ranks #${stateRank} out of the ${allStates.length} states with a published figure (counting D.C.).`,
             },
             {
               q: `What is the highest salary a ${occ.label} can earn in ${st.name}?`,
-              a: `The 90th percentile salary for ${occ.label} in ${st.name} is ${fmt(state.p90)} per year — meaning the top 10% of earners make more than this. Only a small fraction of ${occ.label} in ${st.name} exceed this figure.`,
+              a: topCoded
+                ? `Public BLS data cannot answer this precisely for ${occ.label}. BLS stops reporting wages above its cap, so both the 75th and 90th percentiles are shown at ${fmt(state.p90)}. The top 10% earn more than that, but how much more is not published.`
+                : `The 90th percentile salary for ${occ.label} in ${st.name} is ${fmt(state.p90)} per year — meaning the top 10% of earners make more than this. Only a small fraction of ${occ.label} in ${st.name} exceed this figure.`,
             },
             {
               q: `What is an entry-level ${occ.label} salary in ${st.name}?`,
-              a: `Entry-level ${occ.label} in ${st.name} typically earn in the 10th–25th percentile range: approximately ${fmt(state.p10)} to ${fmt(state.p25)} per year. Salaries grow significantly with experience and specialization.`,
+              a: `BLS does not split wages by experience. The 10th to 25th percentile, ${fmt(state.p10)} to ${fmt(state.p25)} a year in ${st.name}, is a reasonable stand-in for people starting out.`,
             },
           ]} />
         </div>

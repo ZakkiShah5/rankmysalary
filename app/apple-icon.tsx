@@ -12,15 +12,15 @@ export default function AppleIcon() {
           height: "100%",
           display: "flex",
           alignItems: "flex-end",
-          background: "#0f172a",
+          background: "#ffffff",
           borderRadius: 112,
           padding: 96,
           gap: 28,
         }}
       >
-        <div style={{ flex: 1, height: 154, background: "#3b82f6", borderRadius: 18 }} />
-        <div style={{ flex: 1, height: 231, background: "#3b82f6", borderRadius: 18 }} />
-        <div style={{ flex: 1, height: 320, background: "#06b6d4", borderRadius: 18 }} />
+        <div style={{ flex: 1, height: 154, background: "#1c5b49", borderRadius: 18 }} />
+        <div style={{ flex: 1, height: 231, background: "#1c5b49", borderRadius: 18 }} />
+        <div style={{ flex: 1, height: 320, background: "#1c5b49", borderRadius: 18 }} />
       </div>
     ),
     { ...size }
